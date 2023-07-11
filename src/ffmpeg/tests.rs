@@ -1,6 +1,6 @@
 use super::{Details, DetailsOutput, PixelFormatOutput};
 
-fn details_tests() -> [(&'static str, Option<Details>); 9] {
+fn details_tests() -> [(&'static str, Option<Details>); 10] {
     [
         ("avif", None),
         (
@@ -43,6 +43,7 @@ fn details_tests() -> [(&'static str, Option<Details>); 9] {
             }),
         ),
         ("webp", None),
+        ("animated_webp", None),
     ]
 }
 

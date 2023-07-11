@@ -47,6 +47,9 @@ pub(crate) enum MagickError {
 
     #[error("Invalid file path")]
     Path,
+
+    #[error("Output from ImageMagick was empty")]
+    Empty,
 }
 
 impl MagickError {
@@ -54,6 +57,7 @@ impl MagickError {
         // Failing validation or imagemagick bailing probably means bad input
         matches!(self, Self::ValidateDetails(_))
             || matches!(self, Self::Process(ProcessError::Status(_)))
+            || matches!(self, Self::Empty)
     }
 
     pub(crate) fn is_not_found(&self) -> bool {
@@ -246,6 +250,10 @@ pub(crate) async fn details_bytes(
         .await
         .map_err(MagickError::Read)?;
 
+    if bytes.is_empty() {
+        return Err(MagickError::Empty);
+    }
+
     let details_output: Vec<DetailsOutput> =
         serde_json::from_slice(&bytes).map_err(MagickError::Json)?;
 
@@ -315,6 +323,10 @@ pub(crate) async fn details_store<S: Store + 'static>(
         .await
         .map_err(MagickError::Read)?;
 
+    if output.is_empty() {
+        return Err(MagickError::Empty);
+    }
+
     let details_output: Vec<DetailsOutput> =
         serde_json::from_slice(&output).map_err(MagickError::Json)?;
 
@@ -333,6 +345,11 @@ pub(crate) async fn details_file(path_str: &str) -> Result<Details, MagickError>
         .read_to_end(&mut output)
         .await
         .map_err(MagickError::Read)?;
+
+    if output.is_empty() {
+        return Err(MagickError::Empty);
+    }
+
     tokio::fs::remove_file(path_str)
         .await
         .map_err(MagickError::RemoveFile)?;

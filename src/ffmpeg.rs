@@ -111,6 +111,9 @@ pub(crate) enum FfMpegError {
 
     #[error("Invalid file path")]
     Path,
+
+    #[error("Output from ffmpeg was empty")]
+    Empty,
 }
 
 impl FfMpegError {
@@ -118,6 +121,7 @@ impl FfMpegError {
         // Failing validation or ffmpeg bailing probably means bad input
         matches!(self, Self::ValidateDetails(_))
             || matches!(self, Self::Process(ProcessError::Status(_)))
+            || matches!(self, Self::Empty)
     }
 
     pub(crate) fn is_not_found(&self) -> bool {
@@ -482,6 +486,10 @@ async fn alpha_pixel_formats() -> Result<HashSet<String>, FfMpegError> {
         .await
         .map_err(FfMpegError::Read)?;
 
+    if output.is_empty() {
+        return Err(FfMpegError::Empty);
+    }
+
     let formats: PixelFormatOutput = serde_json::from_slice(&output).map_err(FfMpegError::Json)?;
 
     Ok(parse_pixel_formats(formats))
@@ -562,6 +570,11 @@ where
         .read_to_end(&mut output)
         .await
         .map_err(FfMpegError::Read)?;
+
+    if output.is_empty() {
+        return Err(FfMpegError::Empty);
+    }
+
     tokio::fs::remove_file(input_file_str)
         .await
         .map_err(FfMpegError::RemoveFile)?;
@@ -643,6 +656,11 @@ async fn pixel_format(input_file: &str) -> Result<String, FfMpegError> {
         .read_to_end(&mut output)
         .await
         .map_err(FfMpegError::Read)?;
+
+    if output.is_empty() {
+        return Err(FfMpegError::Empty);
+    }
+
     Ok(String::from_utf8_lossy(&output).trim().to_string())
 }
 
