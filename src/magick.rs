@@ -179,6 +179,19 @@ impl ValidInputType {
             _ => None,
         }
     }
+
+    pub(crate) fn content_type(self) -> mime::Mime {
+        match self {
+            Self::Avif => image_avif(),
+            Self::Gif => mime::IMAGE_GIF,
+            Self::Jpeg => mime::IMAGE_JPEG,
+            Self::Jxl => image_jxl(),
+            Self::Mp4 => video_mp4(),
+            Self::Png => mime::IMAGE_PNG,
+            Self::Webm => video_webm(),
+            Self::Webp => image_webp(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -1629,7 +1629,7 @@ where
             .await?
         {
             if repo.get(STORE_MIGRATION_MOTION).await?.is_none() {
-                match migrate_file(&from, &to, &identifier, skip_missing_files).await {
+                match migrate_file(repo, &from, &to, &identifier, skip_missing_files).await {
                     Ok(new_identifier) => {
                         migrate_details(repo, identifier, &new_identifier).await?;
                         repo.relate_motion_identifier(
@@ -1639,6 +1639,13 @@ where
                         .await?;
                         repo.set(STORE_MIGRATION_MOTION, b"1".to_vec().into())
                             .await?;
+                    }
+                    Err(MigrateError::Details(e)) => {
+                        tracing::warn!(
+                            "Error fetching details for motion file for hash {}",
+                            hex::encode(&hash)
+                        );
+                        return Err(e.into());
                     }
                     Err(MigrateError::From(e)) if e.is_not_found() && skip_missing_files => {
                         tracing::warn!("Skipping motion file for hash {}", hex::encode(&hash));
@@ -1665,7 +1672,7 @@ where
                 continue;
             }
 
-            match migrate_file(&from, &to, &identifier, skip_missing_files).await {
+            match migrate_file(repo, &from, &to, &identifier, skip_missing_files).await {
                 Ok(new_identifier) => {
                     migrate_details(repo, identifier, &new_identifier).await?;
                     repo.remove_variant(hash.as_ref().to_vec().into(), variant.clone())
@@ -1679,6 +1686,13 @@ where
 
                     repo.set(STORE_MIGRATION_VARIANT, new_identifier.to_bytes()?.into())
                         .await?;
+                }
+                Err(MigrateError::Details(e)) => {
+                    tracing::warn!(
+                        "Error fetching details for motion file for hash {}",
+                        hex::encode(&hash)
+                    );
+                    return Err(e.into());
                 }
                 Err(MigrateError::From(e)) if e.is_not_found() && skip_missing_files => {
                     tracing::warn!(
@@ -1698,11 +1712,18 @@ where
             }
         }
 
-        match migrate_file(&from, &to, &original_identifier, skip_missing_files).await {
+        match migrate_file(repo, &from, &to, &original_identifier, skip_missing_files).await {
             Ok(new_identifier) => {
                 migrate_details(repo, original_identifier, &new_identifier).await?;
                 repo.relate_identifier(hash.as_ref().to_vec().into(), &new_identifier)
                     .await?;
+            }
+            Err(MigrateError::Details(e)) => {
+                tracing::warn!(
+                    "Error fetching details for motion file for hash {}",
+                    hex::encode(&hash)
+                );
+                return Err(e.into());
             }
             Err(MigrateError::From(e)) if e.is_not_found() && skip_missing_files => {
                 tracing::warn!("Skipping original file for hash {}", hex::encode(&hash));
@@ -1746,20 +1767,22 @@ where
     Ok(())
 }
 
-async fn migrate_file<S1, S2>(
+async fn migrate_file<R, S1, S2>(
+    repo: &R,
     from: &S1,
     to: &S2,
     identifier: &S1::Identifier,
     skip_missing_files: bool,
 ) -> Result<S2::Identifier, MigrateError>
 where
+    R: IdentifierRepo,
     S1: Store,
     S2: Store,
 {
     let mut failure_count = 0;
 
     loop {
-        match do_migrate_file(from, to, identifier).await {
+        match do_migrate_file(repo, from, to, identifier).await {
             Ok(identifier) => return Ok(identifier),
             Err(MigrateError::From(e)) if e.is_not_found() && skip_missing_files => {
                 return Err(MigrateError::From(e));
@@ -1783,15 +1806,18 @@ where
 #[derive(Debug)]
 enum MigrateError {
     From(crate::store::StoreError),
+    Details(crate::store::StoreError),
     To(crate::store::StoreError),
 }
 
-async fn do_migrate_file<S1, S2>(
+async fn do_migrate_file<R, S1, S2>(
+    repo: &R,
     from: &S1,
     to: &S2,
     identifier: &S1::Identifier,
 ) -> Result<S2::Identifier, MigrateError>
 where
+    R: IdentifierRepo,
     S1: Store,
     S2: Store,
 {
@@ -1800,7 +1826,21 @@ where
         .await
         .map_err(MigrateError::From)?;
 
-    let new_identifier = to.save_stream(stream).await.map_err(MigrateError::To)?;
+    let details_opt = repo
+        .details(identifier)
+        .await
+        .map_err(MigrateError::Details)?;
+
+    let content_type = if let Some(details) = details_opt {
+        details.content_type()
+    } else {
+        mime::APPLICATION_OCTET_STREAM
+    };
+
+    let new_identifier = to
+        .save_stream(stream, content_type)
+        .await
+        .map_err(MigrateError::To)?;
 
     Ok(new_identifier)
 }

@@ -353,6 +353,13 @@ impl ThumbnailFormat {
             // Self::Webp => "webp",
         }
     }
+
+    pub(crate) fn media_type(self) -> mime::Mime {
+        match self {
+            Self::Jpeg => mime::IMAGE_JPEG,
+            // Self::Webp => image_webp(),
+        }
+    }
 }
 
 impl OutputFormat {
