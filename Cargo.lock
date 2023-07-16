@@ -22,7 +22,8 @@ dependencies = [
 [[package]]
 name = "actix-form-data"
 version = "0.7.0-beta.3"
-source = "git+https://git.asonix.dog/asonix/actix-form-data#d3b16438c96a68eea840ff792fd1bda82bb842de"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e62838cdaf64f86c52548b0ed5382ffcb990f588f9a389afce4fe225c705960"
 dependencies = [
  "actix-multipart",
  "actix-rt",
