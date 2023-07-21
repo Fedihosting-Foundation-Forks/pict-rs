@@ -24,13 +24,7 @@ api_key = 'API_KEY'
 # environment variable: PICTRS__SERVER__CLIENT_POOL_SIZE
 # default: 100
 #
-# This number is multiplied the number of cores available to pict-rs. Running on a 2 core machine
-# with the default value will result in 200 pooled connections. Running on a 32 core machine with
-# the default value will result in 3200 pooled connections.
-#
-# This number can be lowered to keep pict-rs within ulimit bounds if you encounter errors related to
-# "Too many open files". Alternatively, increasing the ulimit of your system can solve this problem
-# as well.
+# Sets the maximum number of allowed idle connections per-host.
 client_pool_size = 100
 
 
@@ -69,7 +63,7 @@ targets = 'warn,tracing_actix_web=info,actix_server=info,actix_web=info'
 #
 # services:
 #   pictrs:
-#     image: asonix/pictrs:0.4.1
+#     image: asonix/pictrs:0.4
 #     ports:
 #       - "127.0.0.1:8080:8080"
 #       - "127.0.0.1:6669:6669" # this is the line that exposes console
