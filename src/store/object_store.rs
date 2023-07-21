@@ -14,7 +14,7 @@ use actix_web::{
 };
 use base64::{prelude::BASE64_STANDARD, Engine};
 use futures_util::{Stream, StreamExt, TryStreamExt};
-use reqwest::{header::RANGE, Body, Response};
+use reqwest::{header::RANGE, Response};
 use reqwest_middleware::{ClientWithMiddleware, RequestBuilder};
 use rusty_s3::{actions::S3Action, Bucket, BucketError, Credentials, UrlStyle};
 use std::{pin::Pin, string::FromUtf8Error, time::Duration};
@@ -209,7 +209,7 @@ impl Store for ObjectStore {
             drop(stream);
             let (req, object_id) = self.put_object_request(content_type).await?;
             let response = req
-                .body(Body::wrap_stream(first_chunk))
+                .body(first_chunk.into_bytes())
                 .send()
                 .await
                 .map_err(ObjectError::from)?;
@@ -266,7 +266,7 @@ impl Store for ObjectStore {
                                 &upload_id2,
                             )
                             .await?
-                            .body(Body::wrap_stream(buf))
+                            .body(buf.into_bytes())
                             .send()
                             .await
                             .map_err(ObjectError::from)?;
