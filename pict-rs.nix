@@ -12,7 +12,7 @@
 
 rustPlatform.buildRustPackage {
   pname = "pict-rs";
-  version = "0.4.2-rc.3";
+  version = "0.4.2-rc.4";
   src = ./.;
 
   cargoLock = {
