@@ -35,6 +35,7 @@ where
                         Serde::into_inner(upload_id),
                         declared_alias.map(Serde::into_inner),
                         should_validate,
+                        crate::CONFIG.media.process_timeout,
                     )
                     .await?
                 }
@@ -51,6 +52,7 @@ where
                         Serde::into_inner(source),
                         process_path,
                         process_args,
+                        crate::CONFIG.media.process_timeout,
                     )
                     .await?
                 }
@@ -72,6 +74,7 @@ async fn process_ingest<R, S>(
     upload_id: UploadId,
     declared_alias: Option<Alias>,
     should_validate: bool,
+    timeout: u64,
 ) -> Result<(), Error>
 where
     R: FullRepo + 'static,
@@ -90,9 +93,15 @@ where
                 .await?
                 .map_err(Error::from);
 
-            let session =
-                crate::ingest::ingest(&repo, &store2, stream, declared_alias, should_validate)
-                    .await?;
+            let session = crate::ingest::ingest(
+                &repo,
+                &store2,
+                stream,
+                declared_alias,
+                should_validate,
+                timeout,
+            )
+            .await?;
 
             let token = session.delete_token().await?;
 
@@ -134,6 +143,7 @@ async fn generate<R: FullRepo, S: Store + 'static>(
     source: Alias,
     process_path: PathBuf,
     process_args: Vec<String>,
+    timeout: u64,
 ) -> Result<(), Error> {
     let Some(hash) = repo.hash(&source).await? else {
         // Nothing to do
@@ -160,6 +170,7 @@ async fn generate<R: FullRepo, S: Store + 'static>(
         process_args,
         original_details.to_input_format(),
         None,
+        timeout,
         hash,
     )
     .await?;

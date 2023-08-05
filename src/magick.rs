@@ -206,6 +206,7 @@ pub(crate) struct Details {
 pub(crate) fn convert_bytes_read(
     input: Bytes,
     format: ImageFormat,
+    timeout: u64,
 ) -> Result<impl AsyncRead + Unpin, MagickError> {
     let process = Process::run(
         "magick",
@@ -216,6 +217,7 @@ pub(crate) fn convert_bytes_read(
             "-strip",
             format!("{}:-", format.as_magick_format()).as_str(),
         ],
+        timeout,
     )
     .map_err(MagickError::Process)?;
 
@@ -226,6 +228,7 @@ pub(crate) fn convert_bytes_read(
 pub(crate) async fn details_bytes(
     input: Bytes,
     hint: Option<ValidInputType>,
+    timeout: u64,
 ) -> Result<Details, MagickError> {
     if let Some(hint) = hint.and_then(|hint| hint.video_hint()) {
         let input_file = crate::tmp_file::tmp_file(Some(hint));
@@ -243,7 +246,7 @@ pub(crate) async fn details_bytes(
             .map_err(MagickError::Write)?;
         tmp_one.close().await.map_err(MagickError::CloseFile)?;
 
-        return details_file(input_file_str).await;
+        return details_file(input_file_str, timeout).await;
     }
 
     let last_arg = if let Some(expected_format) = hint {
@@ -252,7 +255,7 @@ pub(crate) async fn details_bytes(
         "-".to_owned()
     };
 
-    let process = Process::run("magick", &["convert", "-ping", &last_arg, "JSON:"])
+    let process = Process::run("magick", &["convert", "-ping", &last_arg, "JSON:"], timeout)
         .map_err(MagickError::Process)?;
 
     let mut reader = process.bytes_read(input);
@@ -295,6 +298,7 @@ pub(crate) async fn details_store<S: Store + 'static>(
     store: S,
     identifier: S::Identifier,
     hint: Option<ValidInputType>,
+    timeout: u64,
 ) -> Result<Details, MagickError> {
     if let Some(hint) = hint.and_then(|hint| hint.video_hint()) {
         let input_file = crate::tmp_file::tmp_file(Some(hint));
@@ -316,7 +320,7 @@ pub(crate) async fn details_store<S: Store + 'static>(
             .map_err(MagickError::Write)?;
         tmp_one.close().await.map_err(MagickError::CloseFile)?;
 
-        return details_file(input_file_str).await;
+        return details_file(input_file_str, timeout).await;
     }
 
     let last_arg = if let Some(expected_format) = hint {
@@ -325,7 +329,7 @@ pub(crate) async fn details_store<S: Store + 'static>(
         "-".to_owned()
     };
 
-    let process = Process::run("magick", &["convert", "-ping", &last_arg, "JSON:"])
+    let process = Process::run("magick", &["convert", "-ping", &last_arg, "JSON:"], timeout)
         .map_err(MagickError::Process)?;
 
     let mut reader = process.store_read(store, identifier);
@@ -347,8 +351,8 @@ pub(crate) async fn details_store<S: Store + 'static>(
 }
 
 #[tracing::instrument]
-pub(crate) async fn details_file(path_str: &str) -> Result<Details, MagickError> {
-    let process = Process::run("magick", &["convert", "-ping", path_str, "JSON:"])
+pub(crate) async fn details_file(path_str: &str, timeout: u64) -> Result<Details, MagickError> {
+    let process = Process::run("magick", &["convert", "-ping", path_str, "JSON:"], timeout)
         .map_err(MagickError::Process)?;
 
     let mut reader = process.read();
@@ -438,15 +442,20 @@ fn parse_details(details_output: Vec<DetailsOutput>) -> Result<Details, ParseDet
 
 pub(crate) async fn input_type_bytes(
     input: Bytes,
+    timeout: u64,
 ) -> Result<(Details, ValidInputType), MagickError> {
-    let details = details_bytes(input, None).await?;
+    let details = details_bytes(input, None, timeout).await?;
     let input_type = details
         .validate_input()
         .map_err(MagickError::ValidateDetails)?;
     Ok((details, input_type))
 }
 
-fn process_image(process_args: Vec<String>, format: ImageFormat) -> Result<Process, ProcessError> {
+fn process_image(
+    process_args: Vec<String>,
+    format: ImageFormat,
+    timeout: u64,
+) -> Result<Process, ProcessError> {
     let command = "magick";
     let convert_args = ["convert", "-"];
     let last_arg = format!("{}:-", format.as_magick_format());
@@ -456,7 +465,7 @@ fn process_image(process_args: Vec<String>, format: ImageFormat) -> Result<Proce
     args.extend(process_args.iter().map(|s| s.as_str()));
     args.push(&last_arg);
 
-    Process::run(command, &args)
+    Process::run(command, &args, timeout)
 }
 
 pub(crate) fn process_image_store_read<S: Store + 'static>(
@@ -464,8 +473,9 @@ pub(crate) fn process_image_store_read<S: Store + 'static>(
     identifier: S::Identifier,
     args: Vec<String>,
     format: ImageFormat,
+    timeout: u64,
 ) -> Result<impl AsyncRead + Unpin, MagickError> {
-    Ok(process_image(args, format)
+    Ok(process_image(args, format, timeout)
         .map_err(MagickError::Process)?
         .store_read(store, identifier))
 }
@@ -474,8 +484,9 @@ pub(crate) fn process_image_async_read<A: AsyncRead + Unpin + 'static>(
     async_read: A,
     args: Vec<String>,
     format: ImageFormat,
+    timeout: u64,
 ) -> Result<impl AsyncRead + Unpin, MagickError> {
-    Ok(process_image(args, format)
+    Ok(process_image(args, format, timeout)
         .map_err(MagickError::Process)?
         .pipe_async_read(async_read))
 }

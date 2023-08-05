@@ -122,7 +122,13 @@ async fn ensure_details<R: FullRepo, S: Store + 'static>(
     } else {
         tracing::debug!("generating new details from {:?}", identifier);
         let hint = details_hint(alias);
-        let new_details = Details::from_store(store.clone(), identifier.clone(), hint).await?;
+        let new_details = Details::from_store(
+            store.clone(),
+            identifier.clone(),
+            hint,
+            CONFIG.media.process_timeout,
+        )
+        .await?;
         tracing::debug!("storing details for {:?}", identifier);
         repo.relate_details(&identifier, &new_details).await?;
         tracing::debug!("stored");
@@ -164,8 +170,18 @@ impl<R: FullRepo, S: Store + 'static> FormData for Upload<R, S> {
                     let stream = stream.map_err(Error::from);
 
                     Box::pin(
-                        async move { ingest::ingest(&**repo, &**store, stream, None, true).await }
-                            .instrument(span),
+                        async move {
+                            ingest::ingest(
+                                &**repo,
+                                &**store,
+                                stream,
+                                None,
+                                true,
+                                CONFIG.media.process_timeout,
+                            )
+                            .await
+                        }
+                        .instrument(span),
                     )
                 })),
             )
@@ -217,6 +233,7 @@ impl<R: FullRepo, S: Store + 'static> FormData for Import<R, S> {
                                 stream,
                                 Some(Alias::from_existing(&filename)),
                                 !CONFIG.media.skip_validate_imports,
+                                CONFIG.media.process_timeout,
                             )
                             .await
                         }
@@ -472,7 +489,15 @@ async fn do_download_inline<R: FullRepo + 'static, S: Store + 'static>(
     repo: web::Data<R>,
     store: web::Data<S>,
 ) -> Result<HttpResponse, Error> {
-    let mut session = ingest::ingest(&repo, &store, stream, None, true).await?;
+    let mut session = ingest::ingest(
+        &repo,
+        &store,
+        stream,
+        None,
+        true,
+        CONFIG.media.process_timeout,
+    )
+    .await?;
 
     let alias = session.alias().expect("alias should exist").to_owned();
     let delete_token = session.delete_token().await?;
@@ -658,6 +683,7 @@ async fn process<R: FullRepo, S: Store + 'static>(
                 (**store).clone(),
                 identifier.clone(),
                 Some(ValidInputType::from_format(format)),
+                CONFIG.media.process_timeout,
             )
             .await?;
             tracing::debug!("storing details for {:?}", identifier);
@@ -680,6 +706,7 @@ async fn process<R: FullRepo, S: Store + 'static>(
         thumbnail_args,
         original_details.to_input_format(),
         None,
+        CONFIG.media.process_timeout,
         hash,
     )
     .await?;
@@ -753,6 +780,7 @@ async fn process_head<R: FullRepo, S: Store + 'static>(
                 (**store).clone(),
                 identifier.clone(),
                 Some(ValidInputType::from_format(format)),
+                CONFIG.media.process_timeout,
             )
             .await?;
             tracing::debug!("storing details for {:?}", identifier);

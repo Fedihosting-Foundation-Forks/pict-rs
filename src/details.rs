@@ -30,9 +30,13 @@ impl Details {
             || self.content_type.type_() == "image" && self.content_type.subtype() == "gif"
     }
 
-    pub(crate) async fn from_bytes(input: web::Bytes, hint: ValidInputType) -> Result<Self, Error> {
+    pub(crate) async fn from_bytes(
+        input: web::Bytes,
+        hint: ValidInputType,
+        timeout: u64,
+    ) -> Result<Self, Error> {
         let details = if hint.is_video() {
-            crate::ffmpeg::details_bytes(input.clone()).await?
+            crate::ffmpeg::details_bytes(input.clone(), timeout).await?
         } else {
             None
         };
@@ -40,7 +44,7 @@ impl Details {
         let details = if let Some(details) = details {
             details
         } else {
-            crate::magick::details_bytes(input, Some(hint)).await?
+            crate::magick::details_bytes(input, Some(hint), timeout).await?
         };
 
         Ok(Details::now(
@@ -55,9 +59,10 @@ impl Details {
         store: S,
         identifier: S::Identifier,
         expected_format: Option<ValidInputType>,
+        timeout: u64,
     ) -> Result<Self, Error> {
         let details = if expected_format.map(|t| t.is_video()).unwrap_or(true) {
-            crate::ffmpeg::details_store(&store, &identifier).await?
+            crate::ffmpeg::details_store(&store, &identifier, timeout).await?
         } else {
             None
         };
@@ -65,7 +70,7 @@ impl Details {
         let details = if let Some(details) = details {
             details
         } else {
-            crate::magick::details_store(store, identifier, expected_format).await?
+            crate::magick::details_store(store, identifier, expected_format, timeout).await?
         };
 
         Ok(Details::now(

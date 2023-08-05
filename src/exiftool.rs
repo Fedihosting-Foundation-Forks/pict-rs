@@ -19,9 +19,9 @@ impl ExifError {
 }
 
 #[tracing::instrument(level = "trace", skip(input))]
-pub(crate) async fn needs_reorienting(input: Bytes) -> Result<bool, ExifError> {
-    let process =
-        Process::run("exiftool", &["-n", "-Orientation", "-"]).map_err(ExifError::Process)?;
+pub(crate) async fn needs_reorienting(input: Bytes, timeout: u64) -> Result<bool, ExifError> {
+    let process = Process::run("exiftool", &["-n", "-Orientation", "-"], timeout)
+        .map_err(ExifError::Process)?;
     let mut reader = process.bytes_read(input);
 
     let mut buf = String::new();
@@ -34,9 +34,12 @@ pub(crate) async fn needs_reorienting(input: Bytes) -> Result<bool, ExifError> {
 }
 
 #[tracing::instrument(level = "trace", skip(input))]
-pub(crate) fn clear_metadata_bytes_read(input: Bytes) -> Result<impl AsyncRead + Unpin, ExifError> {
-    let process =
-        Process::run("exiftool", &["-all=", "-", "-out", "-"]).map_err(ExifError::Process)?;
+pub(crate) fn clear_metadata_bytes_read(
+    input: Bytes,
+    timeout: u64,
+) -> Result<impl AsyncRead + Unpin, ExifError> {
+    let process = Process::run("exiftool", &["-all=", "-", "-out", "-"], timeout)
+        .map_err(ExifError::Process)?;
 
     Ok(process.bytes_read(input))
 }

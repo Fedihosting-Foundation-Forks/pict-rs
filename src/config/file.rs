@@ -156,6 +156,8 @@ pub(crate) struct Media {
 
     pub(crate) max_frame_count: usize,
 
+    pub(crate) process_timeout: u64,
+
     pub(crate) gif: Gif,
 
     pub(crate) enable_silent_video: bool,

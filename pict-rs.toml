@@ -154,6 +154,13 @@ max_file_size = 40
 # default: # 900
 max_frame_count = 900
 
+## Optional: set a timeout (in seconds) for any spawned process
+# environment variable: PICTRS__MEDIA__PROCESS_TIMEOUT
+# default: 30
+#
+# This may need to be increased if processing large video uploads
+process_timeout = 30
+
 ## Optional: enable GIF, MP4, and WEBM uploads (without sound)
 # environment variable: PICTRS__MEDIA__ENABLE_SILENT_VIDEO
 # default: true

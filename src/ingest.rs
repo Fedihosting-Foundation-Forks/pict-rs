@@ -48,6 +48,7 @@ pub(crate) async fn ingest<R, S>(
     stream: impl Stream<Item = Result<Bytes, Error>> + Unpin + 'static,
     declared_alias: Option<Alias>,
     should_validate: bool,
+    timeout: u64,
 ) -> Result<Session<R, S>, Error>
 where
     R: FullRepo + 'static,
@@ -65,8 +66,12 @@ where
         if let Some(format) = input_type.to_format() {
             let (_, magick_args) = crate::processor::build_chain(operations, format.as_ext())?;
 
-            let processed_reader =
-                crate::magick::process_image_async_read(validated_reader, magick_args, format)?;
+            let processed_reader = crate::magick::process_image_async_read(
+                validated_reader,
+                magick_args,
+                format,
+                timeout,
+            )?;
 
             Either::left(processed_reader)
         } else {

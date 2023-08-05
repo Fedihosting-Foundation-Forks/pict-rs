@@ -53,6 +53,7 @@ impl Args {
                 media_max_area,
                 media_max_file_size,
                 media_max_frame_count,
+                media_process_timeout,
                 media_gif_max_width,
                 media_gif_max_height,
                 media_gif_max_area,
@@ -90,6 +91,7 @@ impl Args {
                     max_area: media_max_area,
                     max_file_size: media_max_file_size,
                     max_frame_count: media_max_frame_count,
+                    process_timeout: media_process_timeout,
                     gif,
                     enable_silent_video: media_enable_silent_video,
                     enable_full_video: media_enable_full_video,
@@ -347,6 +349,8 @@ struct Media {
     #[serde(skip_serializing_if = "Option::is_none")]
     max_frame_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    process_timeout: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     gif: Option<Gif>,
     #[serde(skip_serializing_if = "Option::is_none")]
     enable_silent_video: Option<bool>,
@@ -474,6 +478,9 @@ struct Run {
     /// The maximum number of frames allowed for uploaded GIF and MP4s.
     #[arg(long)]
     media_max_frame_count: Option<usize>,
+    /// How long to allow any media processing operation to last before giving up
+    #[arg(long)]
+    media_process_timeout: Option<u64>,
     /// Maximum width allowed for gif uploads.
     ///
     /// If an upload exceeds this value, it will be transcoded to a video format or rejected,

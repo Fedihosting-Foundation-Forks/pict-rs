@@ -23,6 +23,7 @@ pub(crate) async fn generate<R: FullRepo, S: Store + 'static>(
     thumbnail_args: Vec<String>,
     input_format: Option<VideoFormat>,
     thumbnail_format: Option<ThumbnailFormat>,
+    timeout: u64,
     hash: R::Bytes,
 ) -> Result<(Details, Bytes), Error> {
     let process_fut = process(
@@ -34,6 +35,7 @@ pub(crate) async fn generate<R: FullRepo, S: Store + 'static>(
         thumbnail_args,
         input_format,
         thumbnail_format,
+        timeout,
         hash.clone(),
     );
 
@@ -54,6 +56,7 @@ async fn process<R: FullRepo, S: Store + 'static>(
     thumbnail_args: Vec<String>,
     input_format: Option<VideoFormat>,
     thumbnail_format: Option<ThumbnailFormat>,
+    timeout: u64,
     hash: R::Bytes,
 ) -> Result<(Details, Bytes), Error> {
     let permit = crate::PROCESS_SEMAPHORE.acquire().await;
@@ -75,6 +78,7 @@ async fn process<R: FullRepo, S: Store + 'static>(
             identifier,
             input_format.unwrap_or(VideoFormat::Mp4),
             thumbnail_format,
+            timeout,
         )
         .await?;
         let motion_identifier = store
@@ -87,8 +91,13 @@ async fn process<R: FullRepo, S: Store + 'static>(
         motion_identifier
     };
 
-    let mut processed_reader =
-        crate::magick::process_image_store_read(store.clone(), identifier, thumbnail_args, format)?;
+    let mut processed_reader = crate::magick::process_image_store_read(
+        store.clone(),
+        identifier,
+        thumbnail_args,
+        format,
+        timeout,
+    )?;
 
     let mut vec = Vec::new();
     processed_reader
@@ -99,7 +108,7 @@ async fn process<R: FullRepo, S: Store + 'static>(
 
     drop(permit);
 
-    let details = Details::from_bytes(bytes.clone(), format.as_hint()).await?;
+    let details = Details::from_bytes(bytes.clone(), format.as_hint(), timeout).await?;
 
     let identifier = store
         .save_bytes(bytes.clone(), details.content_type())

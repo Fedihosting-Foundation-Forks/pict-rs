@@ -203,6 +203,7 @@ impl TranscodeOptions {
         input_path: &str,
         output_path: &str,
         alpha: bool,
+        timeout: u64,
     ) -> Result<Process, ProcessError> {
         match self.output {
             TranscodeOutputOptions::Gif => Process::run("ffmpeg", &[
@@ -217,7 +218,7 @@ impl TranscodeOptions {
                 "-f",
                 self.output_ffmpeg_format(),
                 output_path
-            ]),
+            ], timeout),
             TranscodeOutputOptions::Video {
                 video_codec,
                 audio_codec: None,
@@ -240,6 +241,7 @@ impl TranscodeOptions {
                     self.output_ffmpeg_format(),
                     output_path,
                 ],
+                    timeout,
             ),
             TranscodeOutputOptions::Video {
                 video_codec,
@@ -264,6 +266,7 @@ impl TranscodeOptions {
                     self.output_ffmpeg_format(),
                     output_path,
                 ],
+                    timeout,
             ),
         }
     }
@@ -429,8 +432,9 @@ const FORMAT_MAPPINGS: &[(&str, VideoFormat)] = &[
 
 pub(crate) async fn input_type_bytes(
     input: Bytes,
+    timeout: u64,
 ) -> Result<Option<(Details, ValidInputType)>, FfMpegError> {
-    if let Some(details) = details_bytes(input).await? {
+    if let Some(details) = details_bytes(input, timeout).await? {
         let input_type = details
             .validate_input()
             .map_err(FfMpegError::ValidateDetails)?;
@@ -444,33 +448,43 @@ pub(crate) async fn input_type_bytes(
 pub(crate) async fn details_store<S: Store>(
     store: &S,
     identifier: &S::Identifier,
+    timeout: u64,
 ) -> Result<Option<Details>, FfMpegError> {
-    details_file(move |mut tmp_one| async move {
-        let stream = store
-            .to_stream(identifier, None, None)
-            .await
-            .map_err(FfMpegError::Store)?;
-        tmp_one
-            .write_from_stream(stream)
-            .await
-            .map_err(FfMpegError::Write)?;
-        Ok(tmp_one)
-    })
+    details_file(
+        move |mut tmp_one| async move {
+            let stream = store
+                .to_stream(identifier, None, None)
+                .await
+                .map_err(FfMpegError::Store)?;
+            tmp_one
+                .write_from_stream(stream)
+                .await
+                .map_err(FfMpegError::Write)?;
+            Ok(tmp_one)
+        },
+        timeout,
+    )
     .await
 }
 
-pub(crate) async fn details_bytes(input: Bytes) -> Result<Option<Details>, FfMpegError> {
-    details_file(move |mut tmp_one| async move {
-        tmp_one
-            .write_from_bytes(input)
-            .await
-            .map_err(FfMpegError::Write)?;
-        Ok(tmp_one)
-    })
+pub(crate) async fn details_bytes(
+    input: Bytes,
+    timeout: u64,
+) -> Result<Option<Details>, FfMpegError> {
+    details_file(
+        move |mut tmp_one| async move {
+            tmp_one
+                .write_from_bytes(input)
+                .await
+                .map_err(FfMpegError::Write)?;
+            Ok(tmp_one)
+        },
+        timeout,
+    )
     .await
 }
 
-async fn alpha_pixel_formats() -> Result<HashSet<String>, FfMpegError> {
+async fn alpha_pixel_formats(timeout: u64) -> Result<HashSet<String>, FfMpegError> {
     let process = Process::run(
         "ffprobe",
         &[
@@ -483,6 +497,7 @@ async fn alpha_pixel_formats() -> Result<HashSet<String>, FfMpegError> {
             "-print_format",
             "json",
         ],
+        timeout,
     )
     .map_err(FfMpegError::Process)?;
 
@@ -535,7 +550,7 @@ struct Format {
 }
 
 #[tracing::instrument(skip(f))]
-async fn details_file<F, Fut>(f: F) -> Result<Option<Details>, FfMpegError>
+async fn details_file<F, Fut>(f: F, timeout: u64) -> Result<Option<Details>, FfMpegError>
 where
     F: FnOnce(crate::file::File) -> Fut,
     Fut: std::future::Future<Output = Result<crate::file::File, FfMpegError>>,
@@ -568,6 +583,7 @@ where
             "json",
             input_file_str,
         ],
+        timeout,
     )
     .map_err(FfMpegError::Process)?;
 
@@ -640,7 +656,7 @@ fn parse_details_inner(
     }))
 }
 
-async fn pixel_format(input_file: &str) -> Result<String, FfMpegError> {
+async fn pixel_format(input_file: &str, timeout: u64) -> Result<String, FfMpegError> {
     let process = Process::run(
         "ffprobe",
         &[
@@ -654,6 +670,7 @@ async fn pixel_format(input_file: &str) -> Result<String, FfMpegError> {
             "compact=p=0:nk=1",
             input_file,
         ],
+        timeout,
     )
     .map_err(FfMpegError::Process)?;
 
@@ -675,6 +692,7 @@ async fn pixel_format(input_file: &str) -> Result<String, FfMpegError> {
 pub(crate) async fn transcode_bytes(
     input: Bytes,
     transcode_options: TranscodeOptions,
+    timeout: u64,
 ) -> Result<impl AsyncRead + Unpin, FfMpegError> {
     let input_file = crate::tmp_file::tmp_file(Some(transcode_options.input_file_extension()));
     let input_file_str = input_file.to_str().ok_or(FfMpegError::Path)?;
@@ -700,12 +718,12 @@ pub(crate) async fn transcode_bytes(
     let alpha = if transcode_options.supports_alpha() {
         static ALPHA_PIXEL_FORMATS: OnceCell<HashSet<String>> = OnceCell::new();
 
-        let format = pixel_format(input_file_str).await?;
+        let format = pixel_format(input_file_str, timeout).await?;
 
         match ALPHA_PIXEL_FORMATS.get() {
             Some(alpha_pixel_formats) => alpha_pixel_formats.contains(&format),
             None => {
-                let pixel_formats = alpha_pixel_formats().await?;
+                let pixel_formats = alpha_pixel_formats(timeout).await?;
                 let alpha = pixel_formats.contains(&format);
                 let _ = ALPHA_PIXEL_FORMATS.set(pixel_formats);
                 alpha
@@ -716,7 +734,7 @@ pub(crate) async fn transcode_bytes(
     };
 
     let process = transcode_options
-        .execute(input_file_str, output_file_str, alpha)
+        .execute(input_file_str, output_file_str, alpha, timeout)
         .map_err(FfMpegError::Process)?;
 
     process.wait().await.map_err(FfMpegError::Process)?;
@@ -743,6 +761,7 @@ pub(crate) async fn thumbnail<S: Store>(
     from: S::Identifier,
     input_format: VideoFormat,
     format: ThumbnailFormat,
+    timeout: u64,
 ) -> Result<impl AsyncRead + Unpin, FfMpegError> {
     let input_file = crate::tmp_file::tmp_file(Some(input_format.to_file_extension()));
     let input_file_str = input_file.to_str().ok_or(FfMpegError::Path)?;
@@ -785,6 +804,7 @@ pub(crate) async fn thumbnail<S: Store>(
             format.as_ffmpeg_format(),
             output_file_str,
         ],
+        timeout,
     )
     .map_err(FfMpegError::Process)?;
 

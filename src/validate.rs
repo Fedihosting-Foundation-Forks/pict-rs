@@ -41,12 +41,13 @@ pub(crate) async fn validate_bytes(
     media: &MediaConfiguration,
     validate: bool,
 ) -> Result<(ValidInputType, impl AsyncRead + Unpin), Error> {
-    let (details, input_type) =
-        if let Some(tup) = crate::ffmpeg::input_type_bytes(bytes.clone()).await? {
-            tup
-        } else {
-            crate::magick::input_type_bytes(bytes.clone()).await?
-        };
+    let (details, input_type) = if let Some(tup) =
+        crate::ffmpeg::input_type_bytes(bytes.clone(), media.process_timeout).await?
+    {
+        tup
+    } else {
+        crate::magick::input_type_bytes(bytes.clone(), media.process_timeout).await?
+    };
 
     if !validate {
         return Ok((input_type, Either::left(UnvalidatedBytes::new(bytes))));
@@ -63,7 +64,12 @@ pub(crate) async fn validate_bytes(
                 Ok((
                     transcode_options.output_type(),
                     Either::right(Either::left(Either::left(
-                        crate::ffmpeg::transcode_bytes(bytes, transcode_options).await?,
+                        crate::ffmpeg::transcode_bytes(
+                            bytes,
+                            transcode_options,
+                            media.process_timeout,
+                        )
+                        .await?,
                     ))),
                 ))
             } else {
@@ -71,6 +77,7 @@ pub(crate) async fn validate_bytes(
                     transcode_options.output_type(),
                     Either::right(Either::right(crate::exiftool::clear_metadata_bytes_read(
                         bytes,
+                        media.process_timeout,
                     )?)),
                 ))
             }
@@ -78,21 +85,25 @@ pub(crate) async fn validate_bytes(
         (FileFormat::Image(image_format), Some(format)) if image_format != format => Ok((
             ValidInputType::from_format(format),
             Either::right(Either::left(Either::right(
-                crate::magick::convert_bytes_read(bytes, format)?,
+                crate::magick::convert_bytes_read(bytes, format, media.process_timeout)?,
             ))),
         )),
         (FileFormat::Image(ImageFormat::Webp), _) => Ok((
             ValidInputType::Webp,
             Either::right(Either::left(Either::right(
-                crate::magick::convert_bytes_read(bytes, ImageFormat::Webp)?,
+                crate::magick::convert_bytes_read(bytes, ImageFormat::Webp, media.process_timeout)?,
             ))),
         )),
         (FileFormat::Image(image_format), _) => {
-            if crate::exiftool::needs_reorienting(bytes.clone()).await? {
+            if crate::exiftool::needs_reorienting(bytes.clone(), media.process_timeout).await? {
                 Ok((
                     ValidInputType::from_format(image_format),
                     Either::right(Either::left(Either::right(
-                        crate::magick::convert_bytes_read(bytes, image_format)?,
+                        crate::magick::convert_bytes_read(
+                            bytes,
+                            image_format,
+                            media.process_timeout,
+                        )?,
                     ))),
                 ))
             } else {
@@ -100,6 +111,7 @@ pub(crate) async fn validate_bytes(
                     ValidInputType::from_format(image_format),
                     Either::right(Either::right(crate::exiftool::clear_metadata_bytes_read(
                         bytes,
+                        media.process_timeout,
                     )?)),
                 ))
             }
