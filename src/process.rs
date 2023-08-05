@@ -105,7 +105,7 @@ impl Process {
             Ok(Err(e)) => Err(ProcessError::Other(e)),
             Err(_) => {
                 child.kill().await.map_err(ProcessError::Other)?;
-                return Err(ProcessError::Timeout);
+                Err(ProcessError::Timeout)
             }
         }
     }
