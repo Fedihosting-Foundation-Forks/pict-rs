@@ -14,7 +14,10 @@ pub(crate) enum ExifError {
 impl ExifError {
     pub(crate) fn is_client_error(&self) -> bool {
         // if exiftool bails we probably have bad input
-        matches!(self, Self::Process(ProcessError::Status(_)))
+        matches!(
+            self,
+            Self::Process(ProcessError::Status(_) | ProcessError::Timeout)
+        )
     }
 }
 

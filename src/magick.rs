@@ -55,9 +55,12 @@ pub(crate) enum MagickError {
 impl MagickError {
     pub(crate) fn is_client_error(&self) -> bool {
         // Failing validation or imagemagick bailing probably means bad input
-        matches!(self, Self::ValidateDetails(_))
-            || matches!(self, Self::Process(ProcessError::Status(_)))
-            || matches!(self, Self::Empty)
+        matches!(
+            self,
+            Self::ValidateDetails(_)
+                | Self::Process(ProcessError::Status(_) | ProcessError::Timeout)
+                | Self::Empty
+        )
     }
 
     pub(crate) fn is_not_found(&self) -> bool {
