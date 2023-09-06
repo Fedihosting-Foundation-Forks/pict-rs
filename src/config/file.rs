@@ -144,6 +144,9 @@ pub(crate) struct OldDb {
 #[serde(rename_all = "snake_case")]
 pub(crate) struct Media {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) external_validation: Option<Url>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) preprocess_steps: Option<String>,
 
     pub(crate) max_width: usize,

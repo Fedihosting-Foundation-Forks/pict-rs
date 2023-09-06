@@ -9,11 +9,14 @@ use crate::{
 };
 use actix_web::web::Bytes;
 use futures_util::{Stream, StreamExt};
+use reqwest::Body;
+use reqwest_middleware::ClientWithMiddleware;
 use sha2::{Digest, Sha256};
 use tracing::{Instrument, Span};
 
 mod hasher;
 use hasher::Hasher;
+use url::Url;
 
 #[derive(Debug)]
 pub(crate) struct Session<R, S>
@@ -41,12 +44,15 @@ where
     Ok(buf.into_bytes())
 }
 
-#[tracing::instrument(skip(repo, store, stream))]
+#[allow(clippy::too_many_arguments)]
+#[tracing::instrument(skip(repo, store, client, stream))]
 pub(crate) async fn ingest<R, S>(
     repo: &R,
     store: &S,
+    client: &ClientWithMiddleware,
     stream: impl Stream<Item = Result<Bytes, Error>> + Unpin + 'static,
     declared_alias: Option<Alias>,
+    external_validation: Option<&Url>,
     should_validate: bool,
     timeout: u64,
 ) -> Result<Session<R, S>, Error>
@@ -96,6 +102,46 @@ where
         alias: None,
         identifier: Some(identifier.clone()),
     };
+
+    if let Some(external_validation) = external_validation {
+        struct RxStream<T>(tokio::sync::mpsc::Receiver<T>);
+        impl<T> futures_util::Stream for RxStream<T> {
+            type Item = T;
+
+            fn poll_next(
+                mut self: std::pin::Pin<&mut Self>,
+                cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Option<Self::Item>> {
+                self.0.poll_recv(cx)
+            }
+        }
+
+        let mut stream = store.to_stream(&identifier, None, None).await?;
+
+        let (tx, rx) = tokio::sync::mpsc::channel(8);
+
+        let handle = actix_rt::spawn(async move {
+            while let Some(item) = stream.next().await {
+                if tx.send(item).await.is_err() {
+                    return;
+                }
+            }
+        });
+
+        let result = client
+            .post(external_validation.as_str())
+            .header("Content-Type", input_type.content_type().to_string())
+            .body(Body::wrap_stream(RxStream(rx)))
+            .send()
+            .await?;
+
+        // structure that concurrency bb
+        let _ = handle.await;
+
+        if !result.status().is_success() {
+            return Err(UploadError::ExternalValidation.into());
+        }
+    }
 
     let hash = hasher.borrow_mut().finalize_reset().to_vec();
 

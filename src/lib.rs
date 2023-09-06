@@ -154,6 +154,10 @@ impl<R: FullRepo, S: Store + 'static> FormData for Upload<R, S> {
             .app_data::<web::Data<S>>()
             .expect("No store in request")
             .clone();
+        let client = req
+            .app_data::<web::Data<ClientWithMiddleware>>()
+            .expect("No client in request")
+            .clone();
 
         Form::new()
             .max_files(10)
@@ -164,6 +168,7 @@ impl<R: FullRepo, S: Store + 'static> FormData for Upload<R, S> {
                 Field::array(Field::file(move |filename, _, stream| {
                     let repo = repo.clone();
                     let store = store.clone();
+                    let client = client.clone();
 
                     let span = tracing::info_span!("file-upload", ?filename);
 
@@ -174,8 +179,10 @@ impl<R: FullRepo, S: Store + 'static> FormData for Upload<R, S> {
                             ingest::ingest(
                                 &**repo,
                                 &**store,
+                                &client,
                                 stream,
                                 None,
+                                CONFIG.media.external_validation.as_ref(),
                                 true,
                                 CONFIG.media.process_timeout,
                             )
@@ -207,6 +214,10 @@ impl<R: FullRepo, S: Store + 'static> FormData for Import<R, S> {
             .app_data::<web::Data<S>>()
             .expect("No store in request")
             .clone();
+        let client = req
+            .app_data::<web::Data<ClientWithMiddleware>>()
+            .expect("No client in request")
+            .clone();
 
         // Create a new Multipart Form validator for internal imports
         //
@@ -220,6 +231,7 @@ impl<R: FullRepo, S: Store + 'static> FormData for Import<R, S> {
                 Field::array(Field::file(move |filename, _, stream| {
                     let repo = repo.clone();
                     let store = store.clone();
+                    let client = client.clone();
 
                     let span = tracing::info_span!("file-import", ?filename);
 
@@ -230,8 +242,10 @@ impl<R: FullRepo, S: Store + 'static> FormData for Import<R, S> {
                             ingest::ingest(
                                 &**repo,
                                 &**store,
+                                &client,
                                 stream,
                                 Some(Alias::from_existing(&filename)),
+                                CONFIG.media.external_validation.as_ref(),
                                 !CONFIG.media.skip_validate_imports,
                                 CONFIG.media.process_timeout,
                             )
@@ -479,7 +493,7 @@ async fn download<R: FullRepo + 'static, S: Store + 'static>(
     if query.backgrounded {
         do_download_backgrounded(stream, repo, store).await
     } else {
-        do_download_inline(stream, repo, store).await
+        do_download_inline(stream, repo, store, client).await
     }
 }
 
@@ -488,12 +502,15 @@ async fn do_download_inline<R: FullRepo + 'static, S: Store + 'static>(
     stream: impl Stream<Item = Result<web::Bytes, Error>> + Unpin + 'static,
     repo: web::Data<R>,
     store: web::Data<S>,
+    client: web::Data<ClientWithMiddleware>,
 ) -> Result<HttpResponse, Error> {
     let mut session = ingest::ingest(
         &repo,
         &store,
+        &client,
         stream,
         None,
+        CONFIG.media.external_validation.as_ref(),
         true,
         CONFIG.media.process_timeout,
     )
@@ -1225,7 +1242,7 @@ fn configure_endpoints<
         );
 }
 
-fn spawn_workers<R, S>(repo: R, store: S)
+fn spawn_workers<R, S>(repo: R, store: S, client: ClientWithMiddleware)
 where
     R: FullRepo + 'static,
     S: Store + 'static,
@@ -1234,11 +1251,18 @@ where
         actix_rt::spawn(queue::process_cleanup(
             repo.clone(),
             store.clone(),
+            client.clone(),
             next_worker_id(),
         ))
     });
-    tracing::trace_span!(parent: None, "Spawn task")
-        .in_scope(|| actix_rt::spawn(queue::process_images(repo, store, next_worker_id())));
+    tracing::trace_span!(parent: None, "Spawn task").in_scope(|| {
+        actix_rt::spawn(queue::process_images(
+            repo,
+            store,
+            client.clone(),
+            next_worker_id(),
+        ))
+    });
 }
 
 async fn launch_file_store<R: FullRepo + 'static, F: Fn(&mut web::ServiceConfig) + Send + Clone>(
@@ -1254,7 +1278,7 @@ async fn launch_file_store<R: FullRepo + 'static, F: Fn(&mut web::ServiceConfig)
         let repo = repo.clone();
         let extra_config = extra_config.clone();
 
-        spawn_workers(repo.clone(), store.clone());
+        spawn_workers(repo.clone(), store.clone(), client.clone());
 
         App::new()
             .wrap(TracingLogger::default())
@@ -1282,7 +1306,7 @@ async fn launch_object_store<
         let repo = repo.clone();
         let extra_config = extra_config.clone();
 
-        spawn_workers(repo.clone(), store.clone());
+        spawn_workers(repo.clone(), store.clone(), client.clone());
 
         App::new()
             .wrap(TracingLogger::default())

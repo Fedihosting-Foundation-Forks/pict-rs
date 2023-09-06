@@ -122,6 +122,15 @@ path = '/mnt'
 
 ## Media Processing Configuration
 [media]
+## Optional: URL for external validation of media
+# environment variable: PICTRS__MEDIA__EXTERNAL_VALIDATION
+# default: empty
+#
+# The expected API for external validators is to accept a POST with the media as the request body,
+# and a valid `Content-Type` header. The validator should return a 2XX response when the media
+# passes validation. Any other status code is considered a validation failure.
+external_validation = 'http://localhost:8076'
+
 ## Optional: preprocessing steps for uploaded images
 # environment variable: PICTRS__MEDIA__PREPROCESS_STEPS
 # default: empty

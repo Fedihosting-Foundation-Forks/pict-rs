@@ -18,6 +18,7 @@ targets = 'info'
 path = 'data/'
 
 [media]
+external_validation = "http://localhost:8076"
 max_width = 10000
 max_height = 10000
 max_area = 40000000

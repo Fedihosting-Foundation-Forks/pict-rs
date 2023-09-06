@@ -46,6 +46,7 @@ impl Args {
                 api_key,
                 worker_id,
                 client_pool_size,
+                media_external_validation,
                 media_preprocess_steps,
                 media_skip_validate_imports,
                 media_max_width,
@@ -84,6 +85,7 @@ impl Args {
                     })
                 };
                 let media = Media {
+                    external_validation: media_external_validation,
                     preprocess_steps: media_preprocess_steps,
                     skip_validate_imports: media_skip_validate_imports,
                     max_width: media_max_width,
@@ -337,6 +339,8 @@ struct OldDb {
 #[serde(rename_all = "snake_case")]
 struct Media {
     #[serde(skip_serializing_if = "Option::is_none")]
+    external_validation: Option<Url>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     preprocess_steps: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_width: Option<usize>,
@@ -453,6 +457,10 @@ struct Run {
     /// pooled connections, and running on a 32 core system will result in 3200 pooled connections.
     #[arg(long)]
     client_pool_size: Option<usize>,
+
+    /// Optional endpoint to submit uploaded media to for validation
+    #[arg(long)]
+    media_external_validation: Option<Url>,
 
     /// Optional pre-processing steps for uploaded media.
     ///

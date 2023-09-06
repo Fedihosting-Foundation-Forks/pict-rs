@@ -8,11 +8,14 @@ use crate::{
     store::{Identifier, Store},
 };
 use futures_util::TryStreamExt;
+use reqwest_middleware::ClientWithMiddleware;
 use std::path::PathBuf;
+use url::Url;
 
 pub(super) fn perform<'a, R, S>(
     repo: &'a R,
     store: &'a S,
+    client: &'a ClientWithMiddleware,
     job: &'a [u8],
 ) -> LocalBoxFuture<'a, Result<(), Error>>
 where
@@ -31,9 +34,11 @@ where
                     process_ingest(
                         repo,
                         store,
+                        client,
                         identifier,
                         Serde::into_inner(upload_id),
                         declared_alias.map(Serde::into_inner),
+                        crate::CONFIG.media.external_validation.as_ref(),
                         should_validate,
                         crate::CONFIG.media.process_timeout,
                     )
@@ -66,13 +71,44 @@ where
     })
 }
 
+struct LogDroppedIngest {
+    armed: bool,
+    upload_id: UploadId,
+}
+
+impl LogDroppedIngest {
+    fn guard(upload_id: UploadId) -> Self {
+        Self {
+            armed: true,
+            upload_id,
+        }
+    }
+
+    fn disarm(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for LogDroppedIngest {
+    fn drop(&mut self) {
+        if self.armed {
+            tracing::warn!(
+                "Failed to complete an upload {}- clients will hang",
+                self.upload_id
+            );
+        }
+    }
+}
+
 #[tracing::instrument(skip_all)]
 async fn process_ingest<R, S>(
     repo: &R,
     store: &S,
+    client: &ClientWithMiddleware,
     unprocessed_identifier: Vec<u8>,
     upload_id: UploadId,
     declared_alias: Option<Alias>,
+    external_validation: Option<&Url>,
     should_validate: bool,
     timeout: u64,
 ) -> Result<(), Error>
@@ -80,6 +116,8 @@ where
     R: FullRepo + 'static,
     S: Store + 'static,
 {
+    let guard = LogDroppedIngest::guard(upload_id);
+
     let fut = async {
         let unprocessed_identifier = S::Identifier::from_bytes(unprocessed_identifier)?;
 
@@ -87,6 +125,8 @@ where
 
         let store2 = store.clone();
         let repo = repo.clone();
+        let client = client.clone();
+        let external_validation = external_validation.cloned();
         let error_boundary = actix_rt::spawn(async move {
             let stream = store2
                 .to_stream(&ident, None, None)
@@ -96,8 +136,10 @@ where
             let session = crate::ingest::ingest(
                 &repo,
                 &store2,
+                &client,
                 stream,
                 declared_alias,
+                external_validation.as_ref(),
                 should_validate,
                 timeout,
             )
@@ -131,6 +173,8 @@ where
     };
 
     repo.complete(upload_id, result).await?;
+
+    guard.disarm();
 
     Ok(())
 }

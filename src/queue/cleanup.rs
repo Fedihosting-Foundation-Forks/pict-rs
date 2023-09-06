@@ -6,10 +6,12 @@ use crate::{
     store::{Identifier, Store},
 };
 use futures_util::StreamExt;
+use reqwest_middleware::ClientWithMiddleware;
 
 pub(super) fn perform<'a, R, S>(
     repo: &'a R,
     store: &'a S,
+    _client: &'a ClientWithMiddleware,
     job: &'a [u8],
 ) -> LocalBoxFuture<'a, Result<(), Error>>
 where

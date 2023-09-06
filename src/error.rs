@@ -135,6 +135,9 @@ pub(crate) enum UploadError {
 
     #[error("Response timeout")]
     Timeout(#[from] crate::stream::TimeoutError),
+
+    #[error("Failed external validation")]
+    ExternalValidation,
 }
 
 impl From<actix_web::error::BlockingError> for UploadError {
