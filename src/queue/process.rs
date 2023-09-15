@@ -100,6 +100,7 @@ impl Drop for LogDroppedIngest {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tracing::instrument(skip_all)]
 async fn process_ingest<R, S>(
     repo: &R,
