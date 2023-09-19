@@ -47,6 +47,7 @@ impl Args {
                 worker_id,
                 client_pool_size,
                 media_external_validation,
+                media_external_validation_timeout,
                 media_preprocess_steps,
                 media_skip_validate_imports,
                 media_max_width,
@@ -86,6 +87,7 @@ impl Args {
                 };
                 let media = Media {
                     external_validation: media_external_validation,
+                    external_validation_timeout: media_external_validation_timeout,
                     preprocess_steps: media_preprocess_steps,
                     skip_validate_imports: media_skip_validate_imports,
                     max_width: media_max_width,
@@ -341,6 +343,8 @@ struct Media {
     #[serde(skip_serializing_if = "Option::is_none")]
     external_validation: Option<Url>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    external_validation_timeout: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     preprocess_steps: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_width: Option<usize>,
@@ -461,6 +465,10 @@ struct Run {
     /// Optional endpoint to submit uploaded media to for validation
     #[arg(long)]
     media_external_validation: Option<Url>,
+
+    /// Optional timeout for external validation requests
+    #[arg(long)]
+    media_external_validation_timeout: Option<u64>,
 
     /// Optional pre-processing steps for uploaded media.
     ///

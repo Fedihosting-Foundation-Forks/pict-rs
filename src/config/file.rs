@@ -146,6 +146,8 @@ pub(crate) struct Media {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) external_validation: Option<Url>,
 
+    pub(crate) external_validation_timeout: u64,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) preprocess_steps: Option<String>,
 

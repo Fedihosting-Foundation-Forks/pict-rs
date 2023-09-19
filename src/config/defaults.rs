@@ -62,6 +62,7 @@ struct OldDbDefaults {
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 struct MediaDefaults {
+    external_validation_timeout: u64,
     max_width: usize,
     max_height: usize,
     max_area: usize,
@@ -176,6 +177,7 @@ impl Default for OldDbDefaults {
 impl Default for MediaDefaults {
     fn default() -> Self {
         MediaDefaults {
+            external_validation_timeout: 30,
             max_width: 10_000,
             max_height: 10_000,
             max_area: 40_000_000,

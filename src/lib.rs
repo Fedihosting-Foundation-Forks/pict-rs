@@ -183,6 +183,7 @@ impl<R: FullRepo, S: Store + 'static> FormData for Upload<R, S> {
                                 stream,
                                 None,
                                 CONFIG.media.external_validation.as_ref(),
+                                CONFIG.media.external_validation_timeout,
                                 true,
                                 CONFIG.media.process_timeout,
                             )
@@ -246,6 +247,7 @@ impl<R: FullRepo, S: Store + 'static> FormData for Import<R, S> {
                                 stream,
                                 Some(Alias::from_existing(&filename)),
                                 CONFIG.media.external_validation.as_ref(),
+                                CONFIG.media.external_validation_timeout,
                                 !CONFIG.media.skip_validate_imports,
                                 CONFIG.media.process_timeout,
                             )
@@ -511,6 +513,7 @@ async fn do_download_inline<R: FullRepo + 'static, S: Store + 'static>(
         stream,
         None,
         CONFIG.media.external_validation.as_ref(),
+        CONFIG.media.external_validation_timeout,
         true,
         CONFIG.media.process_timeout,
     )

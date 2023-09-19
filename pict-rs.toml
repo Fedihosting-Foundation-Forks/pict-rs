@@ -131,6 +131,11 @@ path = '/mnt'
 # passes validation. Any other status code is considered a validation failure.
 external_validation = 'http://localhost:8076'
 
+## Optional: Timeout (in seconds) for external validation endpoint
+# environment variable: PICTRS__MEDIA__EXTERNAL_VALIDATION_TIMEOUT
+# default: 30
+external_validation_timeout = 30
+
 ## Optional: preprocessing steps for uploaded images
 # environment variable: PICTRS__MEDIA__PREPROCESS_STEPS
 # default: empty

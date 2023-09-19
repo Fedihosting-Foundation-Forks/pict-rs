@@ -39,6 +39,7 @@ where
                         Serde::into_inner(upload_id),
                         declared_alias.map(Serde::into_inner),
                         crate::CONFIG.media.external_validation.as_ref(),
+                        crate::CONFIG.media.external_validation_timeout,
                         should_validate,
                         crate::CONFIG.media.process_timeout,
                     )
@@ -110,6 +111,7 @@ async fn process_ingest<R, S>(
     upload_id: UploadId,
     declared_alias: Option<Alias>,
     external_validation: Option<&Url>,
+    external_validation_timeout: u64,
     should_validate: bool,
     timeout: u64,
 ) -> Result<(), Error>
@@ -141,6 +143,7 @@ where
                 stream,
                 declared_alias,
                 external_validation.as_ref(),
+                external_validation_timeout,
                 should_validate,
                 timeout,
             )

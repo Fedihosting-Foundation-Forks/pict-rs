@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::{
     bytes_stream::BytesStream,
     either::Either,
@@ -53,6 +55,7 @@ pub(crate) async fn ingest<R, S>(
     stream: impl Stream<Item = Result<Bytes, Error>> + Unpin + 'static,
     declared_alias: Option<Alias>,
     external_validation: Option<&Url>,
+    external_validation_timeout: u64,
     should_validate: bool,
     timeout: u64,
 ) -> Result<Session<R, S>, Error>
@@ -131,6 +134,7 @@ where
         let result = client
             .post(external_validation.as_str())
             .header("Content-Type", input_type.content_type().to_string())
+            .timeout(Duration::from_secs(external_validation_timeout))
             .body(Body::wrap_stream(RxStream(rx)))
             .send()
             .await?;
