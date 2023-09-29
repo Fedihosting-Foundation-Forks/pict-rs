@@ -60,7 +60,7 @@ tracing = "0.1.15"
 tracing-error = "0.2.0"
 tracing-futures = "0.2.4"
 tracing-log = "0.1.2"
-tracing-opentelemetry = "0.20"
+tracing-opentelemetry = "0.21"
 tracing-subscriber = { version = "0.3.0", features = [
   "ansi",
   "env-filter",
@@ -73,6 +73,6 @@ url = { version = "2.2", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dependencies.tracing-actix-web]
-version = "0.7.5"
+version = "0.7.7"
 default-features = false
 features = ["opentelemetry_0_20"]
