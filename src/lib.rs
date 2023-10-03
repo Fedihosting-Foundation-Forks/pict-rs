@@ -1327,6 +1327,7 @@ async fn migrate_inner<S1>(
     from: S1,
     to: config::primitives::Store,
     skip_missing_files: bool,
+    concurrency: usize,
 ) -> color_eyre::Result<()>
 where
     S1: Store + 'static,
@@ -1336,7 +1337,9 @@ where
             let to = FileStore::build(path.clone(), repo.clone()).await?;
 
             match repo {
-                Repo::Sled(repo) => migrate_store(repo, from, to, skip_missing_files).await?,
+                Repo::Sled(repo) => {
+                    migrate_store(repo, from, to, skip_missing_files, concurrency).await?
+                }
             }
         }
         config::primitives::Store::ObjectStorage(config::primitives::ObjectStorage {
@@ -1370,7 +1373,9 @@ where
             .build(client);
 
             match repo {
-                Repo::Sled(repo) => migrate_store(repo, from, to, skip_missing_files).await?,
+                Repo::Sled(repo) => {
+                    migrate_store(repo, from, to, skip_missing_files, concurrency).await?
+                }
             }
         }
     }
@@ -1457,13 +1462,14 @@ pub async fn run() -> color_eyre::Result<()> {
         Operation::Run => (),
         Operation::MigrateStore {
             skip_missing_files,
+            concurrency,
             from,
             to,
         } => {
             match from {
                 config::primitives::Store::Filesystem(config::Filesystem { path }) => {
                     let from = FileStore::build(path.clone(), repo.clone()).await?;
-                    migrate_inner(repo, client, from, to, skip_missing_files).await?;
+                    migrate_inner(repo, client, from, to, skip_missing_files, concurrency).await?;
                 }
                 config::primitives::Store::ObjectStorage(config::primitives::ObjectStorage {
                     endpoint,
@@ -1495,7 +1501,7 @@ pub async fn run() -> color_eyre::Result<()> {
                     .await?
                     .build(client.clone());
 
-                    migrate_inner(repo, client, from, to, skip_missing_files).await?;
+                    migrate_inner(repo, client, from, to, skip_missing_files, concurrency).await?;
                 }
             }
 

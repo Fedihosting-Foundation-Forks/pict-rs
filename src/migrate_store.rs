@@ -16,6 +16,7 @@ pub(super) async fn migrate_store<R, S1, S2>(
     from: S1,
     to: S2,
     skip_missing_files: bool,
+    concurrency: usize,
 ) -> Result<(), Error>
 where
     S1: Store + Clone + 'static,
@@ -37,8 +38,14 @@ where
 
     let mut failure_count = 0;
 
-    while let Err(e) =
-        do_migrate_store(repo.clone(), from.clone(), to.clone(), skip_missing_files).await
+    while let Err(e) = do_migrate_store(
+        repo.clone(),
+        from.clone(),
+        to.clone(),
+        skip_missing_files,
+        concurrency,
+    )
+    .await
     {
         tracing::error!("Migration failed with {}", format!("{e:?}"));
 
@@ -75,6 +82,7 @@ async fn do_migrate_store<R, S1, S2>(
     from: S1,
     to: S2,
     skip_missing_files: bool,
+    concurrency: usize,
 ) -> Result<(), Error>
 where
     S1: Store + 'static,
@@ -116,7 +124,7 @@ where
     while let Some(hash) = stream.next().await {
         let hash = hash?.as_ref().to_vec();
 
-        if joinset.len() >= 32 {
+        if joinset.len() >= concurrency {
             if let Some(res) = joinset.join_next().await {
                 res.map_err(|_| UploadError::Canceled)??;
             }
