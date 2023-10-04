@@ -12,7 +12,7 @@ use reqwest_middleware::ClientWithMiddleware;
 use std::{future::Future, path::PathBuf, pin::Pin};
 use tracing::Instrument;
 
-mod cleanup;
+pub(crate) mod cleanup;
 mod process;
 
 #[derive(Debug)]

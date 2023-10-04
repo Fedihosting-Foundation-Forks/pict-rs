@@ -34,15 +34,15 @@ path = 'data/sled-repo-local'
 cache_capacity = 67108864
 export_path = "data/exports-local"
 
-# [store]
-# type = 'filesystem'
-# path = 'data/files-local'
-
 [store]
-type = 'object_storage'
-endpoint = 'http://localhost:3900'
-use_path_style = true
-bucket_name = 'pict-rs'
-region = 'garage'
-access_key = 'GK2182acf19c2bdb8b9c20e16e'
-secret_key = '0072105b8659adc02cce21d9135a88ebc279b3a35e170d23d31c63fb9307a168'
+type = 'filesystem'
+path = 'data/files-local'
+
+# [store]
+# type = 'object_storage'
+# endpoint = 'http://localhost:3900'
+# use_path_style = true
+# bucket_name = 'pict-rs'
+# region = 'garage'
+# access_key = 'GK2182acf19c2bdb8b9c20e16e'
+# secret_key = '0072105b8659adc02cce21d9135a88ebc279b3a35e170d23d31c63fb9307a168'
