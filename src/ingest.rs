@@ -67,7 +67,7 @@ where
         .await
         .map_err(|_| UploadError::AggregateTimeout)??;
 
-    let permit = crate::PROCESS_SEMAPHORE.acquire().await;
+    let permit = crate::PROCESS_SEMAPHORE.acquire().await?;
 
     tracing::trace!("Validating bytes");
     let (input_type, validated_reader) =

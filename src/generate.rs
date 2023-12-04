@@ -59,7 +59,7 @@ async fn process<R: FullRepo, S: Store + 'static>(
     timeout: u64,
     hash: R::Bytes,
 ) -> Result<(Details, Bytes), Error> {
-    let permit = crate::PROCESS_SEMAPHORE.acquire().await;
+    let permit = crate::PROCESS_SEMAPHORE.acquire().await?;
 
     let identifier = if let Some(identifier) = repo
         .still_identifier_from_alias::<S::Identifier>(&alias)
