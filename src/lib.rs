@@ -1269,7 +1269,10 @@ where
     });
 }
 
-async fn launch_file_store<R: FullRepo + 'static, F: Fn(&mut web::ServiceConfig) + Send + Clone>(
+async fn launch_file_store<
+    R: FullRepo + 'static,
+    F: Fn(&mut web::ServiceConfig) + Send + Clone + 'static,
+>(
     repo: R,
     store: FileStore,
     client: ClientWithMiddleware,
@@ -1296,7 +1299,7 @@ async fn launch_file_store<R: FullRepo + 'static, F: Fn(&mut web::ServiceConfig)
 
 async fn launch_object_store<
     R: FullRepo + 'static,
-    F: Fn(&mut web::ServiceConfig) + Send + Clone,
+    F: Fn(&mut web::ServiceConfig) + Send + Clone + 'static,
 >(
     repo: R,
     store_config: ObjectStoreConfig,
