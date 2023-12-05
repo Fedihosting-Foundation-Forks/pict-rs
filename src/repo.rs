@@ -653,7 +653,10 @@ where
     }
 
     let Some(main_identifier) = repo.identifier::<FileId>(hash.clone()).await? else {
-        tracing::warn!("Missing identifier for hash {}, queueing cleanup", hex::encode(&hash));
+        tracing::warn!(
+            "Missing identifier for hash {}, queueing cleanup",
+            hex::encode(&hash)
+        );
         crate::queue::cleanup_hash(repo, hash.clone()).await?;
         return Err(RepoError::Missing("hash -> identifier").into());
     };
