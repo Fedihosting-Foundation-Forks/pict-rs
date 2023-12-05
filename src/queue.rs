@@ -76,6 +76,7 @@ enum Process {
         process_path: PathBuf,
         process_args: Vec<String>,
     },
+    PrepareUpgrade,
 }
 
 pub(crate) async fn cleanup_alias<R: QueueRepo>(
@@ -121,6 +122,12 @@ async fn cleanup_variants<R: QueueRepo>(repo: &R, hash: R::Bytes) -> Result<(), 
 pub(crate) async fn cleanup_all_variants<R: QueueRepo>(repo: &R) -> Result<(), Error> {
     let job = serde_json::to_vec(&Cleanup::AllVariants)?;
     repo.push(CLEANUP_QUEUE, job.into()).await?;
+    Ok(())
+}
+
+pub(crate) async fn queue_prepare_upgrade<R: QueueRepo>(repo: &R) -> Result<(), Error> {
+    let job = serde_json::to_vec(&Process::PrepareUpgrade)?;
+    repo.push(PROCESS_QUEUE, job.into()).await?;
     Ok(())
 }
 

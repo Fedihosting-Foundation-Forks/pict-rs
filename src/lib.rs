@@ -114,14 +114,22 @@ async fn ensure_details<R: FullRepo, S: Store + 'static>(
         return Err(UploadError::MissingAlias.into());
     };
 
-    let details = repo.details(&identifier).await?;
+    ensure_details_identifier(repo, store, &identifier, details_hint(alias)).await
+}
+
+async fn ensure_details_identifier<R: FullRepo, S: Store + 'static>(
+    repo: &R,
+    store: &S,
+    identifier: &S::Identifier,
+    hint: Option<ValidInputType>,
+) -> Result<Details, Error> {
+    let details = repo.details(identifier).await?;
 
     if let Some(details) = details {
         tracing::debug!("details exist");
         Ok(details)
     } else {
         tracing::debug!("generating new details from {:?}", identifier);
-        let hint = details_hint(alias);
         let new_details = Details::from_store(
             store.clone(),
             identifier.clone(),
@@ -130,7 +138,7 @@ async fn ensure_details<R: FullRepo, S: Store + 'static>(
         )
         .await?;
         tracing::debug!("storing details for {:?}", identifier);
-        repo.relate_details(&identifier, &new_details).await?;
+        repo.relate_details(identifier, &new_details).await?;
         tracing::debug!("stored");
         Ok(new_details)
     }
@@ -693,25 +701,9 @@ async fn process<R: FullRepo, S: Store + 'static>(
         .await?;
 
     if let Some(identifier) = identifier_opt {
-        let details = repo.details(&identifier).await?;
+        let hint = Some(ValidInputType::from_format(format));
 
-        let details = if let Some(details) = details {
-            tracing::debug!("details exist");
-            details
-        } else {
-            tracing::debug!("generating new details from {:?}", identifier);
-            let new_details = Details::from_store(
-                (**store).clone(),
-                identifier.clone(),
-                Some(ValidInputType::from_format(format)),
-                CONFIG.media.process_timeout,
-            )
-            .await?;
-            tracing::debug!("storing details for {:?}", identifier);
-            repo.relate_details(&identifier, &new_details).await?;
-            tracing::debug!("stored");
-            new_details
-        };
+        let details = ensure_details_identifier(&repo, &store, &identifier, hint).await?;
 
         return ranged_file_resp(&store, identifier, range, details, not_found).await;
     }
@@ -790,25 +782,9 @@ async fn process_head<R: FullRepo, S: Store + 'static>(
         .await?;
 
     if let Some(identifier) = identifier_opt {
-        let details = repo.details(&identifier).await?;
+        let hint = Some(ValidInputType::from_format(format));
 
-        let details = if let Some(details) = details {
-            tracing::debug!("details exist");
-            details
-        } else {
-            tracing::debug!("generating new details from {:?}", identifier);
-            let new_details = Details::from_store(
-                (**store).clone(),
-                identifier.clone(),
-                Some(ValidInputType::from_format(format)),
-                CONFIG.media.process_timeout,
-            )
-            .await?;
-            tracing::debug!("storing details for {:?}", identifier);
-            repo.relate_details(&identifier, &new_details).await?;
-            tracing::debug!("stored");
-            new_details
-        };
+        let details = ensure_details_identifier(&repo, &store, &identifier, hint).await?;
 
         return ranged_file_head_resp(&store, identifier, range, details).await;
     }
@@ -1043,6 +1019,50 @@ fn srv_head(
     builder
 }
 
+#[derive(serde::Serialize)]
+struct UpgradeResponse {
+    complete: bool,
+    progress: u64,
+    total: u64,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct UpgradeQuery {
+    force: bool,
+}
+
+#[tracing::instrument(name = "Prepare for 0.5 upgrade", skip(repo))]
+async fn prepare_upgrade<R: FullRepo>(
+    repo: web::Data<R>,
+    query: Option<web::Query<UpgradeQuery>>,
+) -> Result<HttpResponse, Error> {
+    let total = repo.size().await?;
+
+    let progress = if let Some(progress) = repo.get("upgrade-preparations-progress").await? {
+        progress
+            .as_ref()
+            .try_into()
+            .map(u64::from_be_bytes)
+            .unwrap_or(0)
+    } else {
+        0
+    };
+
+    let complete = repo.get("upgrade-preparations-complete").await?.is_some();
+
+    let started = repo.get("upgrade-preparations-started").await?.is_some();
+
+    if !started || query.is_some_and(|q| q.force) {
+        queue::queue_prepare_upgrade(&repo).await?;
+    }
+
+    Ok(HttpResponse::Ok().json(UpgradeResponse {
+        complete,
+        progress,
+        total,
+    }))
+}
+
 #[tracing::instrument(name = "Spawning variant cleanup", skip(repo))]
 async fn clean_variants<R: FullRepo>(repo: web::Data<R>) -> Result<HttpResponse, Error> {
     queue::cleanup_all_variants(&repo).await?;
@@ -1242,6 +1262,9 @@ fn configure_endpoints<
                 .service(web::resource("/aliases").route(web::get().to(aliases::<R>)))
                 .service(web::resource("/identifier").route(web::get().to(identifier::<R, S>)))
                 .service(web::resource("/set_not_found").route(web::post().to(set_not_found::<R>)))
+                .service(
+                    web::resource("/prepare_upgrade").route(web::post().to(prepare_upgrade::<R>)),
+                )
                 .configure(extra_config),
         );
 }

@@ -7,7 +7,7 @@ use crate::{
     serde_str::Serde,
     store::{Identifier, Store},
 };
-use futures_util::TryStreamExt;
+use futures_util::{StreamExt, TryStreamExt};
 use reqwest_middleware::ClientWithMiddleware;
 use std::path::PathBuf;
 use url::Url;
@@ -62,6 +62,7 @@ where
                     )
                     .await?
                 }
+                Process::PrepareUpgrade => prepare_upgrade(repo, store).await?,
             },
             Err(e) => {
                 tracing::warn!("Invalid job: {}", format!("{e}"));
@@ -222,6 +223,63 @@ async fn generate<R: FullRepo, S: Store + 'static>(
         hash,
     )
     .await?;
+
+    Ok(())
+}
+
+#[tracing::instrument(skip_all)]
+async fn prepare_upgrade<R: FullRepo + 'static, S: Store + 'static>(
+    repo: &R,
+    store: &S,
+) -> Result<(), Error> {
+    repo.set("upgrade-preparations-started", b"1".to_vec().into())
+        .await?;
+
+    let mut hashes = std::pin::pin!(repo.hashes().await);
+
+    let mut count: u64 = 0;
+
+    while let Some(res) = hashes.next().await {
+        match res {
+            Ok(hash) => {
+                let repo = repo.clone();
+                let store = store.clone();
+
+                let res = actix_rt::spawn(async move {
+                    if let Some(identifier) = repo.identifier(hash).await? {
+                        crate::ensure_details_identifier(&repo, &store, &identifier, None).await?;
+                    }
+
+                    repo.set(
+                        "upgrade-preparations-progress",
+                        Vec::from(count.to_be_bytes()).into(),
+                    )
+                    .await?;
+
+                    Ok(()) as Result<(), Error>
+                })
+                .await;
+
+                match res {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => {
+                        tracing::warn!("Failed to ensure details for a hash: {e}");
+                    }
+                    Err(_) => {
+                        tracing::warn!("Panic while ensuring details for a hash");
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!("Skipping upgrade check for a hash: {e}");
+            }
+        }
+
+        count += 1;
+    }
+
+    repo.set("upgrade-preparations-complete", b"1".to_vec().into())
+        .await?;
 
     Ok(())
 }
