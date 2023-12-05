@@ -4,7 +4,6 @@
 , lib
 , makeWrapper
 , nixosTests
-, protobuf
 , rustPlatform
 , Security
 , stdenv
@@ -18,9 +17,6 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     lockFile = ./Cargo.lock;
   };
-
-  PROTOC = "${protobuf}/bin/protoc";
-  PROTOC_INCLUDE = "${protobuf}/include";
 
   nativeBuildInputs = [ makeWrapper ];
   buildInputs = lib.optionals stdenv.isDarwin [ Security ];
