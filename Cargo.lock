@@ -1617,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "pict-rs"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "actix-form-data",
  "actix-rt",
