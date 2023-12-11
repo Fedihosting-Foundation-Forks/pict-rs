@@ -32,14 +32,20 @@ impl BytesStream {
         self.total_len
     }
 
-    pub(crate) fn into_bytes(self) -> Bytes {
-        let mut buf = BytesMut::with_capacity(self.total_len);
+    pub(crate) fn into_bytes(mut self) -> Bytes {
+        match self.inner.len() {
+            0 => Bytes::new(),
+            1 => self.inner.pop_back().expect("one element"),
+            _ => {
+                let mut buf = BytesMut::with_capacity(self.total_len);
 
-        for bytes in self.inner {
-            buf.extend_from_slice(&bytes);
+                for bytes in self.inner {
+                    buf.extend(bytes);
+                }
+
+                buf.freeze()
+            }
         }
-
-        buf.freeze()
     }
 }
 

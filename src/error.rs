@@ -136,6 +136,9 @@ pub(crate) enum UploadError {
     #[error("Client took too long to send request")]
     AggregateTimeout,
 
+    #[error("Media processing took too long")]
+    ProcessTimeout,
+
     #[error("Failed external validation")]
     ExternalValidation,
 }

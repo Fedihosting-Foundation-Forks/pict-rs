@@ -8,7 +8,7 @@ use crate::{
     store::Store,
 };
 use actix_web::web::Bytes;
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 use tokio::io::AsyncReadExt;
 use tracing::Instrument;
 
@@ -39,8 +39,12 @@ pub(crate) async fn generate<R: FullRepo, S: Store + 'static>(
         hash.clone(),
     );
 
-    let (details, bytes) =
-        CancelSafeProcessor::new(hash.as_ref(), thumbnail_path, process_fut).await?;
+    let (details, bytes) = actix_rt::time::timeout(
+        Duration::from_secs(timeout * 4),
+        CancelSafeProcessor::new(hash.as_ref(), thumbnail_path, process_fut),
+    )
+    .await
+    .map_err(|_| UploadError::ProcessTimeout)??;
 
     Ok((details, bytes))
 }

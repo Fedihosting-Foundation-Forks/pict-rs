@@ -63,7 +63,41 @@ where
     R: FullRepo + 'static,
     S: Store,
 {
-    let bytes = tokio::time::timeout(Duration::from_secs(60), aggregate(stream))
+    actix_rt::time::timeout(
+        Duration::from_secs(timeout * 4 + 60),
+        perform_ingest(
+            repo,
+            store,
+            client,
+            stream,
+            declared_alias,
+            external_validation,
+            external_validation_timeout,
+            should_validate,
+            timeout,
+        ),
+    )
+    .await
+    .map_err(|_| UploadError::ProcessTimeout)?
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn perform_ingest<R, S>(
+    repo: &R,
+    store: &S,
+    client: &ClientWithMiddleware,
+    stream: impl Stream<Item = Result<Bytes, Error>> + Unpin + 'static,
+    declared_alias: Option<Alias>,
+    external_validation: Option<&Url>,
+    external_validation_timeout: u64,
+    should_validate: bool,
+    timeout: u64,
+) -> Result<Session<R, S>, Error>
+where
+    R: FullRepo + 'static,
+    S: Store,
+{
+    let bytes = actix_rt::time::timeout(Duration::from_secs(60), aggregate(stream))
         .await
         .map_err(|_| UploadError::AggregateTimeout)??;
 
