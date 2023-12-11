@@ -1,6 +1,7 @@
-#[actix_rt::main]
-async fn main() -> color_eyre::Result<()> {
-    pict_rs::install_tracing()?;
+fn main() -> color_eyre::Result<()> {
+    actix_rt::System::new().block_on(async {
+        pict_rs::install_tracing()?;
 
-    pict_rs::run().await
+        pict_rs::run().await
+    })
 }
