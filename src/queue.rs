@@ -60,6 +60,7 @@ enum Cleanup {
         hash: Base64Bytes,
     },
     AllVariants,
+    Prune,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
@@ -121,6 +122,12 @@ async fn cleanup_variants<R: QueueRepo>(repo: &R, hash: R::Bytes) -> Result<(), 
 
 pub(crate) async fn cleanup_all_variants<R: QueueRepo>(repo: &R) -> Result<(), Error> {
     let job = serde_json::to_vec(&Cleanup::AllVariants)?;
+    repo.push(CLEANUP_QUEUE, job.into()).await?;
+    Ok(())
+}
+
+pub(crate) async fn prune_missing<R: QueueRepo>(repo: &R) -> Result<(), Error> {
+    let job = serde_json::to_vec(&Cleanup::Prune)?;
     repo.push(CLEANUP_QUEUE, job.into()).await?;
     Ok(())
 }

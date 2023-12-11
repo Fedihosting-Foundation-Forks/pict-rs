@@ -1063,6 +1063,38 @@ async fn prepare_upgrade<R: FullRepo>(
     }))
 }
 
+#[tracing::instrument(name = "Prune missing identifiers", skip(repo))]
+async fn prune_missing<R: FullRepo>(
+    repo: web::Data<R>,
+    query: Option<web::Query<UpgradeQuery>>,
+) -> Result<HttpResponse, Error> {
+    let total = repo.size().await?;
+
+    let progress = if let Some(progress) = repo.get("prune-missing-queued").await? {
+        progress
+            .as_ref()
+            .try_into()
+            .map(u64::from_be_bytes)
+            .unwrap_or(0)
+    } else {
+        0
+    };
+
+    let complete = repo.get("prune-missing-complete").await?.is_some();
+
+    let started = repo.get("prune-missing-started").await?.is_some();
+
+    if !started || query.is_some_and(|q| q.force) {
+        queue::prune_missing(&repo).await?;
+    }
+
+    Ok(HttpResponse::Ok().json(UpgradeResponse {
+        complete,
+        progress,
+        total,
+    }))
+}
+
 #[tracing::instrument(name = "Spawning variant cleanup", skip(repo))]
 async fn clean_variants<R: FullRepo>(repo: web::Data<R>) -> Result<HttpResponse, Error> {
     queue::cleanup_all_variants(&repo).await?;
@@ -1265,6 +1297,7 @@ fn configure_endpoints<
                 .service(
                     web::resource("/prepare_upgrade").route(web::post().to(prepare_upgrade::<R>)),
                 )
+                .service(web::resource("/prune_missing}").route(web::post().to(prune_missing::<R>)))
                 .configure(extra_config),
         );
 }

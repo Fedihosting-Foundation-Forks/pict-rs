@@ -5,7 +5,7 @@ use crate::{
     serde_str::Serde,
     store::{Identifier, Store},
 };
-use futures_util::StreamExt;
+use futures_util::TryStreamExt;
 use reqwest_middleware::ClientWithMiddleware;
 
 pub(super) fn perform<'a, R, S>(
@@ -15,8 +15,8 @@ pub(super) fn perform<'a, R, S>(
     job: &'a [u8],
 ) -> LocalBoxFuture<'a, Result<(), Error>>
 where
-    R: FullRepo,
-    S: Store,
+    R: FullRepo + 'static,
+    S: Store + 'static,
 {
     Box::pin(async move {
         match serde_json::from_slice(job) {
@@ -42,6 +42,7 @@ where
                     hash: Base64Bytes(hash),
                 } => variant::<R, S>(repo, hash).await?,
                 Cleanup::AllVariants => all_variants::<R, S>(repo).await?,
+                Cleanup::Prune => prune::<R, S>(repo, store).await?,
             },
             Err(e) => {
                 tracing::warn!("Invalid job: {}", format!("{e}"));
@@ -159,8 +160,7 @@ where
 {
     let mut hash_stream = Box::pin(repo.hashes().await);
 
-    while let Some(res) = hash_stream.next().await {
-        let hash = res?;
+    while let Some(hash) = hash_stream.try_next().await? {
         super::cleanup_variants(repo, hash).await?;
     }
 
@@ -178,6 +178,65 @@ where
         repo.remove_variant(hash.clone(), variant).await?;
         super::cleanup_identifier(repo, identifier).await?;
     }
+
+    Ok(())
+}
+
+async fn prune<R, S>(repo: &R, store: &S) -> Result<(), Error>
+where
+    R: FullRepo + 'static,
+    S: Store + 'static,
+{
+    repo.set("prune-missing-started", b"1".to_vec().into())
+        .await?;
+
+    let mut hash_stream = Box::pin(repo.hashes().await);
+
+    let mut count: u64 = 0;
+
+    while let Some(hash) = hash_stream.try_next().await? {
+        let repo = repo.clone();
+        let store = store.clone();
+
+        let res = actix_rt::spawn(async move {
+            let mut count = count;
+
+            if let Some(ident) = repo.identifier(hash.clone()).await? {
+                match store.len(&ident).await {
+                    Err(e) if e.is_not_found() => {
+                        super::cleanup_hash(&repo, hash).await?;
+
+                        count += 1;
+
+                        repo.set(
+                            "prune-missing-queued",
+                            Vec::from(count.to_be_bytes()).into(),
+                        )
+                        .await?;
+                    }
+                    _ => (),
+                }
+            }
+
+            Ok(count) as Result<u64, Error>
+        })
+        .await;
+
+        match res {
+            Ok(Ok(updated)) => count = updated,
+            Ok(Err(e)) => {
+                tracing::warn!("Prune missing identifier failed - {e:?}");
+            }
+            Err(_) => {
+                tracing::warn!("Prune missing identifier panicked.");
+            }
+        }
+
+        count += 1;
+    }
+
+    repo.set("prune-missing-complete", b"1".to_vec().into())
+        .await?;
 
     Ok(())
 }
