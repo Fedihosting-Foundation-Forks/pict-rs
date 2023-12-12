@@ -172,7 +172,7 @@ pub(crate) async fn queue_generate<R: QueueRepo>(
     Ok(())
 }
 
-pub(crate) async fn process_cleanup<R: FullRepo, S: Store>(
+pub(crate) async fn process_cleanup<R: FullRepo + 'static, S: Store + 'static>(
     repo: R,
     store: S,
     client: ClientWithMiddleware,
