@@ -1297,7 +1297,7 @@ fn configure_endpoints<
                 .service(
                     web::resource("/prepare_upgrade").route(web::post().to(prepare_upgrade::<R>)),
                 )
-                .service(web::resource("/prune_missing}").route(web::post().to(prune_missing::<R>)))
+                .service(web::resource("/prune_missing").route(web::post().to(prune_missing::<R>)))
                 .configure(extra_config),
         );
 }
