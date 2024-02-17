@@ -23,7 +23,7 @@ async-trait = "0.1.51"
 base64 = "0.21.0"
 clap = { version = "4.0.2", features = ["derive"] }
 color-eyre = "0.6"
-config = "0.13.0"
+config = "0.14.0"
 console-subscriber = "0.2"
 dashmap = "5.1.0"
 futures-util = "0.3.17"
