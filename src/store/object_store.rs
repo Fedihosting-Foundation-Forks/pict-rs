@@ -319,6 +319,7 @@ impl ObjectStore {
         let https = endpoint.scheme() == "https";
 
         let client_options = object_store::ClientOptions::new()
+            .with_user_agent(reqwest::header::HeaderValue::from_static(crate::USER_AGENT))
             .with_timeout(Duration::from_secs(client_timeout))
             .with_allow_http(!https);
 

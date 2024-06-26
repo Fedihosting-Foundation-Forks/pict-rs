@@ -1586,9 +1586,11 @@ fn build_client_config() -> rustls::ClientConfig {
         .with_no_client_auth()
 }
 
+const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"));
+
 fn build_client() -> Result<ClientWithMiddleware, Error> {
     let client = reqwest::Client::builder()
-        .user_agent("pict-rs v0.5.0-main")
+        .user_agent(USER_AGENT)
         .use_preconfigured_tls(build_client_config())
         .build()
         .map_err(UploadError::BuildClient)?;
