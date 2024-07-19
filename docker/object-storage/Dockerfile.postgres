@@ -1,4 +1,4 @@
-FROM postgres:15-alpine
+FROM postgres:16-alpine
 
 COPY --chown=0:70 --chmod=640 ./out/postgres.key ./etc/
 COPY --chown=0:70 --chmod=640 ./out/postgres.crt ./etc/
