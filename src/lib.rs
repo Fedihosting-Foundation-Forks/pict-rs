@@ -868,7 +868,7 @@ async fn existing_variant_identifier<S: Store>(
         if !exists(&state.store, &identifier).await? {
             let clean =
                 if let Some(original_identifier) = state.repo.identifier(hash.clone()).await? {
-                    !exists(&state.store, &original_identifier).await?
+                    exists(&state.store, &original_identifier).await?
                 } else {
                     true
                 };
