@@ -94,8 +94,6 @@ uuid = { version = "1.10.0", features = ["serde", "std", "v4", "v7"] }
 webpki-roots = "0.26.3"
 
 [dependencies.tracing-actix-web]
-version = "0.7.11"
+version = "0.7.14"
 default-features = false
 features = ["opentelemetry_0_26"]
-git = "https://github.com/asonix/tracing-actix-web"
-branch = "asonix/otel-0-26"
