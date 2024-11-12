@@ -1666,7 +1666,7 @@ impl QueueRepo for PostgresRepo {
                 .map_err(PostgresError::Diesel)?;
 
             if let Some((job_id, job_json)) = opt {
-                tracing::Span::current().record("job_id", &format!("{job_id}"));
+                tracing::Span::current().record("job_id", format!("{job_id}"));
 
                 guard.disarm();
                 tracing::debug!("{job_json}");

@@ -807,7 +807,7 @@ impl QueueRepo for SledRepo {
             .map_err(|_| RepoError::Canceled)??;
 
             if let Some((job_id, job_json)) = opt {
-                tracing::Span::current().record("job_id", &format!("{}", job_id.0));
+                tracing::Span::current().record("job_id", format!("{}", job_id.0));
 
                 metrics_guard.disarm();
                 tracing::debug!("{job_json}");
