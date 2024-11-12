@@ -1,7 +1,7 @@
 [package]
 name = "pict-rs"
 description = "A simple image hosting service"
-version = "0.5.17-pre.3"
+version = "0.5.17-pre.6"
 authors = ["asonix <asonix@asonix.dog>"]
 license = "AGPL-3.0"
 readme = "README.md"
@@ -29,7 +29,7 @@ blurhash-update = "0.1.0"
 clap = { version = "4.5.9", features = ["derive"] }
 color-eyre = "0.6.3"
 config = { version = "0.14.0", default-features = false, features = ["json", "ron", "toml", "yaml"] }
-console-subscriber = "0.3.0"
+console-subscriber = "0.4.0"
 dashmap = "6.0.1"
 diesel = { version = "2.2.1", features = ["postgres_backend", "serde_json", "time", "uuid"] }
 diesel-async = { version = "0.5.0", features = ["bb8", "postgres"] }
@@ -37,18 +37,18 @@ diesel-derive-enum = { version = "2.1.0", features = ["postgres"] }
 futures-core = "0.3.30"
 hex = "0.4.3"
 md-5 = "0.10.6"
-metrics = "0.23.0"
-metrics-exporter-prometheus = { version = "0.15.1", default-features = false, features = ["http-listener"] }
+metrics = "0.24.0"
+metrics-exporter-prometheus = { version = "0.16.0", default-features = false, features = ["http-listener"] }
 mime = "0.3.17"
 nanorand = { version = "0.7.0", optional = true }
-object_store = { version = "0.10.1", features = ["aws"] }
-opentelemetry_sdk = { version = "0.23.0", features = ["rt-tokio"] }
-opentelemetry = "0.23.0"
-opentelemetry-otlp = "0.16.0"
+object_store = { version = "0.11.0", features = ["aws"] }
+opentelemetry_sdk = { version = "0.26.0", features = ["rt-tokio"] }
+opentelemetry = "0.26.0"
+opentelemetry-otlp = "0.26.0"
 pin-project-lite = "0.2.14"
 refinery = { version = "0.8.14", features = ["tokio-postgres", "postgres"] }
 reqwest = { version = "0.12.5", default-features = false, features = ["json", "rustls-tls-no-provider", "stream"] }
-reqwest-middleware = "0.3.1"
+reqwest-middleware = "0.4.0"
 reqwest-tracing = "0.5.0"
 # pinned to tokio-postgres-generic-rustls
 # pinned to actix-web
@@ -79,7 +79,7 @@ toml = "0.8.14"
 tracing = "0.1.40"
 tracing-error = "0.2.0"
 tracing-log = "0.2.0"
-tracing-opentelemetry = "0.24.0"
+tracing-opentelemetry = "0.27.0"
 tracing-subscriber = { version = "0.3.18", features = [
   "ansi",
   "env-filter",
@@ -94,6 +94,6 @@ uuid = { version = "1.10.0", features = ["serde", "std", "v4", "v7"] }
 webpki-roots = "0.26.3"
 
 [dependencies.tracing-actix-web]
-version = "0.7.11"
+version = "0.7.14"
 default-features = false
-features = ["opentelemetry_0_23"]
+features = ["opentelemetry_0_26"]

@@ -1,7 +1,7 @@
 use crate::config::{LogFormat, OpenTelemetry, Tracing};
 use color_eyre::config::Theme;
 use console_subscriber::ConsoleLayer;
-use opentelemetry::KeyValue;
+use opentelemetry::{trace::TracerProvider, KeyValue};
 use opentelemetry_otlp::WithExportConfig;
 use opentelemetry_sdk::{propagation::TraceContextPropagator, Resource};
 use tracing::subscriber::set_global_default;
@@ -78,11 +78,12 @@ where
     if let Some(url) = otel.url.as_ref() {
         let tracer = opentelemetry_otlp::new_pipeline()
             .tracing()
-            .with_trace_config(
-                opentelemetry_sdk::trace::config().with_resource(Resource::new(vec![
-                    KeyValue::new("service.name", otel.service_name.clone()),
-                ])),
-            )
+            .with_trace_config(opentelemetry_sdk::trace::Config::default().with_resource(
+                Resource::new(vec![KeyValue::new(
+                    "service.name",
+                    otel.service_name.clone(),
+                )]),
+            ))
             .with_exporter(
                 opentelemetry_otlp::new_exporter()
                     .tonic()
@@ -91,7 +92,7 @@ where
             .install_batch(opentelemetry_sdk::runtime::Tokio)?;
 
         let otel_layer = tracing_opentelemetry::layer()
-            .with_tracer(tracer)
+            .with_tracer(tracer.tracer("pict-rs-tracer"))
             .with_filter(otel.targets.as_ref().targets.clone());
 
         let subscriber = subscriber.with(otel_layer);

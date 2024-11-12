@@ -97,7 +97,7 @@ pub(crate) async fn cleanup_identifier(repo: &ArcRepo, identifier: &Arc<str>) ->
     Ok(())
 }
 
-async fn cleanup_variants(
+pub(super) async fn cleanup_variants(
     repo: &ArcRepo,
     hash: Hash,
     variant: Option<String>,
