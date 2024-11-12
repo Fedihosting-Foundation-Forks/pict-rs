@@ -1,6 +1,6 @@
-{ imagemagick7 }:
+{ imagemagick }:
 
-imagemagick7.override {
+imagemagick.override {
     bzip2Support = true;
     zlibSupport = true;
     libX11Support = false;
