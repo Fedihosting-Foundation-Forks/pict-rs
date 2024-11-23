@@ -7,6 +7,10 @@ license = "AGPL-3.0"
 readme = "README.md"
 repository = "https://git.asonix.dog/asonix/pict-rs"
 edition = "2021"
+rust-version = "1.82"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(tokio_unstable)'] }
 
 [profile.release]
 strip = true
@@ -31,8 +35,8 @@ color-eyre = "0.6.3"
 config = { version = "0.14.0", default-features = false, features = ["json", "ron", "toml", "yaml"] }
 console-subscriber = "0.4.0"
 dashmap = "6.0.1"
-diesel = { version = "2.1.6", features = ["postgres_backend", "serde_json", "time", "uuid"] }
-diesel-async = { version = "0.4.1", features = ["bb8", "postgres"] }
+diesel = { version = "2.2.1", features = ["postgres_backend", "serde_json", "time", "uuid"] }
+diesel-async = { version = "0.5.0", features = ["bb8", "postgres"] }
 diesel-derive-enum = { version = "2.1.0", features = ["postgres"] }
 futures-core = "0.3.30"
 hex = "0.4.3"

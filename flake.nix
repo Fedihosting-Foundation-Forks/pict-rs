@@ -2,7 +2,7 @@
   description = "pict-rs";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-24.11";
     flake-utils.url = "github:numtide/flake-utils";
   };
 
@@ -15,12 +15,12 @@
       in
       {
         packages = rec {
-          imagemagick7_pict-rs = pkgs.callPackage ./nix/pkgs/imagemagick_pict-rs {};
+          imagemagick_pict-rs = pkgs.callPackage ./nix/pkgs/imagemagick_pict-rs {};
           ffmpeg6_pict-rs = pkgs.callPackage ./nix/pkgs/ffmpeg_pict-rs {};
 
           pict-rs = pkgs.callPackage ./pict-rs.nix {
             inherit (pkgs.darwin.apple_sdk.frameworks) Security;
-            inherit imagemagick7_pict-rs ffmpeg6_pict-rs;
+            inherit imagemagick_pict-rs ffmpeg6_pict-rs;
           };
 
           default = pict-rs;
@@ -54,7 +54,7 @@
             diesel-cli
             exiftool
             garage
-            self.packages.${system}.imagemagick7_pict-rs
+            self.packages.${system}.imagemagick_pict-rs
             self.packages.${system}.ffmpeg6_pict-rs
             jq
             minio-client
