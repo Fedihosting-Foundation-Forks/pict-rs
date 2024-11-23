@@ -76,20 +76,19 @@ where
     for<'a> S: LookupSpan<'a>,
 {
     if let Some(url) = otel.url.as_ref() {
-        let tracer = opentelemetry_otlp::new_pipeline()
-            .tracing()
-            .with_trace_config(opentelemetry_sdk::trace::Config::default().with_resource(
-                Resource::new(vec![KeyValue::new(
-                    "service.name",
-                    otel.service_name.clone(),
-                )]),
-            ))
-            .with_exporter(
-                opentelemetry_otlp::new_exporter()
-                    .tonic()
-                    .with_endpoint(url.as_str()),
+        let exporter = opentelemetry_otlp::SpanExporter::builder()
+            .with_tonic()
+            .with_endpoint(url.as_str())
+            .build()?;
+
+        let tracer = opentelemetry_sdk::trace::TracerProvider::builder()
+            .with_config(
+                opentelemetry_sdk::trace::Config::default().with_resource(Resource::new(vec![
+                    KeyValue::new("service.name", otel.service_name.clone()),
+                ])),
             )
-            .install_batch(opentelemetry_sdk::runtime::Tokio)?;
+            .with_batch_exporter(exporter, opentelemetry_sdk::runtime::Tokio)
+            .build();
 
         let otel_layer = tracing_opentelemetry::layer()
             .with_tracer(tracer.tracer("pict-rs-tracer"))
