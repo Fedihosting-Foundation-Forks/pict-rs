@@ -8,25 +8,19 @@ use crate::{
     formats::ProcessableFormat,
     magick::{MagickError, MAGICK_CONFIGURE_PATH, MAGICK_TEMPORARY_PATH},
     process::Process,
-    repo::Alias,
+    repo::Hash,
     state::State,
     store::Store,
 };
 
 pub(crate) async fn generate<S>(
     state: &State<S>,
-    alias: &Alias,
+    hash: Hash,
     original_details: &Details,
 ) -> Result<String, Error>
 where
     S: Store + 'static,
 {
-    let hash = state
-        .repo
-        .hash(alias)
-        .await?
-        .ok_or(UploadError::MissingIdentifier)?;
-
     let identifier = if original_details.is_video() {
         crate::generate::ensure_motion_identifier(state, hash, original_details).await?
     } else {
