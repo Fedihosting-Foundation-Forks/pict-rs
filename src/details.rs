@@ -25,6 +25,7 @@ enum ApiFormat {
 
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct ApiDetails {
+    blurhash: String,
     width: u16,
     height: u16,
     frames: Option<u32>,
@@ -49,7 +50,7 @@ pub(crate) struct DetailsInner {
 }
 
 impl Details {
-    pub(crate) fn into_api_details(self) -> ApiDetails {
+    pub(crate) fn into_api_details(self, blurhash: String) -> ApiDetails {
         let Details {
             inner:
                 DetailsInner {
@@ -63,6 +64,7 @@ impl Details {
         } = self;
 
         ApiDetails {
+            blurhash,
             width,
             height,
             frames,
