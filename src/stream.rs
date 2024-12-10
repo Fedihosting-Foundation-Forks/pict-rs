@@ -56,10 +56,10 @@ where
 
         tokio::select! {
             _ = self.make_progress() => {
-                return f.await;
+                f.await
             }
             output = &mut f => {
-                return output;
+                output
             }
         }
     }
