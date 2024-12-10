@@ -5,6 +5,96 @@ use streem::IntoStreamer;
 
 use crate::future::WithMetrics;
 
+pub struct ProgressableStreamer<S, I> {
+    inner: S,
+    next: Option<Option<I>>,
+}
+
+impl<S> ProgressableStreamer<S, S::Item>
+where
+    S: Stream + Unpin,
+{
+    /// Produces the next item from the stream
+    ///
+    /// Cancel Safety
+    ///
+    /// This future is safe to drop and re-create before completion
+    async fn next(&mut self) -> Option<S::Item> {
+        std::future::poll_fn(|cx| {
+            if let Some(item) = self.next.take() {
+                std::task::Poll::Ready(item)
+            } else {
+                Pin::new(&mut self.inner).poll_next(cx)
+            }
+        })
+        .await
+    }
+
+    /// Polls the inner stream to make progress on the next item
+    ///
+    /// Cancel Safety
+    ///
+    /// This future is safe to drop and re-create before completion
+    pub async fn make_progress(&mut self) {
+        if self.next.is_none() {
+            self.next =
+                Some(std::future::poll_fn(|cx| Pin::new(&mut self.inner).poll_next(cx)).await);
+        }
+    }
+
+    /// Polls the provided future along with the progress future
+    ///
+    /// Cancel Safety
+    ///
+    /// This future consumes the provided future, and does not ensure it's cancel safety. If the
+    /// provided future is also cancel safe, then this method will be cancel safe as well.
+    ///
+    /// If this future is polled to completion, the provided future is guaranteed to be polled to
+    /// completion as well
+    pub async fn make_progress_with<F: std::future::Future>(&mut self, f: F) -> F::Output {
+        let mut f = std::pin::pin!(f);
+
+        loop {
+            tokio::select! {
+                _ = self.make_progress() => {
+                    return f.await;
+                }
+                output = &mut f => {
+                    return output;
+                }
+            }
+        }
+    }
+}
+
+impl<S, T, E> ProgressableStreamer<S, Result<T, E>>
+where
+    S: Stream<Item = Result<T, E>> + Unpin,
+{
+    /// Produces the next item from the stream
+    ///
+    /// Cancel Safety
+    ///
+    /// This future is safe to drop and re-create before completion
+    pub async fn try_next(&mut self) -> Result<Option<T>, E> {
+        self.next().await.transpose()
+    }
+}
+
+pub trait IntoProgressableStreamer: Stream {
+    fn into_progressable_streamer(self) -> ProgressableStreamer<Self, Self::Item>
+    where
+        Self: Sized + Unpin,
+    {
+        ProgressableStreamer {
+            inner: self,
+            next: None,
+        }
+    }
+}
+
+impl<S> IntoProgressableStreamer for S where S: Stream {}
+
 #[cfg(not(feature = "random-errors"))]
 pub(crate) fn error_injector(
     stream: impl Stream<Item = std::io::Result<Bytes>>,

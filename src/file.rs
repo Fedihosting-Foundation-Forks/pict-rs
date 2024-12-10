@@ -25,11 +25,13 @@ pub(crate) async fn write_from_stream(
 
 #[cfg(not(feature = "io-uring"))]
 mod tokio_file {
-    use crate::{future::WithPollTimer, store::file_store::FileError, Either};
+    use crate::{
+        future::WithPollTimer, store::file_store::FileError, stream::IntoProgressableStreamer,
+        Either,
+    };
     use actix_web::web::{Bytes, BytesMut};
     use futures_core::Stream;
     use std::{io::SeekFrom, path::Path};
-    use streem::IntoStreamer;
     use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
     use tokio_util::{
         bytes::Buf,
@@ -62,15 +64,18 @@ mod tokio_file {
             S: Stream<Item = std::io::Result<Bytes>>,
         {
             let stream = std::pin::pin!(stream);
-            let mut stream = stream.into_streamer();
+            let mut stream = stream.into_progressable_streamer();
 
             while let Some(mut bytes) = stream.try_next().with_poll_timer("try-next").await? {
                 tracing::trace!("write_from_stream: looping");
 
                 while bytes.has_remaining() {
-                    self.inner
-                        .write_buf(&mut bytes)
-                        .with_poll_timer("write-buf")
+                    stream
+                        .make_progress_with(
+                            self.inner
+                                .write_buf(&mut bytes)
+                                .with_poll_timer("write-buf"),
+                        )
                         .await?;
 
                     crate::sync::cooperate().await;

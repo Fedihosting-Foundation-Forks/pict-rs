@@ -7,7 +7,6 @@ use std::{
 };
 
 use futures_core::Stream;
-use streem::IntoStreamer;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::{Child, ChildStdin, Command},
@@ -21,6 +20,7 @@ use crate::{
     error_code::ErrorCode,
     future::{LocalBoxFuture, WithTimeout},
     read::BoxRead,
+    stream::IntoProgressableStreamer,
 };
 
 struct MetricsGuard {
@@ -237,7 +237,7 @@ impl Process {
             Ok(Ok(status)) => Err(ProcessError::Status(command, status)),
             Ok(Err(e)) => Err(ProcessError::Other(command, e)),
             Err(_) => {
-                let _ = child.kill().await;
+                let _ = child.kill().with_timeout(Duration::from_secs(1)).await;
                 Err(ProcessError::Timeout(command))
             }
         }
@@ -249,10 +249,17 @@ impl Process {
     {
         self.drive(move |mut stdin| async move {
             let stream = std::pin::pin!(input);
-            let mut stream = stream.into_streamer();
+            let mut stream = stream.into_progressable_streamer();
 
-            while let Some(mut bytes) = stream.try_next().await? {
-                match stdin.write_all_buf(&mut bytes).await {
+            while let Some(mut bytes) = stream
+                .try_next()
+                .with_timeout(Duration::from_secs(5))
+                .await??
+            {
+                match stream
+                    .make_progress_with(stdin.write_all_buf(&mut bytes))
+                    .await
+                {
                     Ok(()) => {}
                     Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => break,
                     Err(e) => return Err(e),
@@ -306,7 +313,9 @@ impl Process {
                 Err(_) => {
                     child
                         .kill()
+                        .with_timeout(Duration::from_secs(1))
                         .await
+                        .map_err(|_| ProcessError::Timeout(command2.clone()))?
                         .map_err(|e| ProcessError::Other(command2.clone(), e))?;
                     Err(ProcessError::Timeout(command2))
                 }
