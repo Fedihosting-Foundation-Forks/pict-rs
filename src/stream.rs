@@ -54,14 +54,12 @@ where
     pub async fn make_progress_with<F: std::future::Future>(&mut self, f: F) -> F::Output {
         let mut f = std::pin::pin!(f);
 
-        loop {
-            tokio::select! {
-                _ = self.make_progress() => {
-                    return f.await;
-                }
-                output = &mut f => {
-                    return output;
-                }
+        tokio::select! {
+            _ = self.make_progress() => {
+                return f.await;
+            }
+            output = &mut f => {
+                return output;
             }
         }
     }
