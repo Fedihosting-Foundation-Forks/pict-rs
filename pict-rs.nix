@@ -1,6 +1,6 @@
 { exiftool
 , ffmpeg6_pict-rs
-, imagemagick7_pict-rs
+, imagemagick_pict-rs
 , lib
 , makeWrapper
 , nixosTests
@@ -11,7 +11,7 @@
 
 rustPlatform.buildRustPackage {
   pname = "pict-rs";
-  version = "0.5.17-pre.5";
+  version = "0.5.17-pre.7";
   src = ./.;
 
   cargoLock = {
@@ -27,7 +27,7 @@ rustPlatform.buildRustPackage {
 
   postInstall = ''
     wrapProgram $out/bin/pict-rs \
-        --prefix PATH : "${lib.makeBinPath [ imagemagick7_pict-rs ffmpeg6_pict-rs exiftool ]}"
+        --prefix PATH : "${lib.makeBinPath [ imagemagick_pict-rs ffmpeg6_pict-rs exiftool ]}"
   '';
 
   passthru.tests = { inherit (nixosTests) pict-rs; };
