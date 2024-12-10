@@ -8,7 +8,7 @@ use crate::{
     details::Details,
     error::{Error, UploadError},
     formats::InternalFormat,
-    future::{WithMetrics, WithPollTimer},
+    future::{WithMetrics, WithPollTimer, WithTimeout},
     repo::{Alias, ArcRepo, DeleteToken, Hash},
     state::State,
     store::Store,
@@ -58,6 +58,32 @@ where
 
     let permit = crate::process_semaphore().acquire().await?;
 
+    let res = process_ingest_bytestream(state, bytes, upload_query)
+        .with_timeout(Duration::from_secs(state.config.media.process_timeout * 4))
+        .await
+        .map_err(|_| UploadError::ProcessTimeout)?;
+
+    drop(permit);
+
+    res
+}
+
+async fn process_ingest_bytestream<S>(
+    state: &State<S>,
+    bytes: BytesStream,
+    upload_query: &UploadQuery,
+) -> Result<
+    (
+        InternalFormat,
+        Arc<str>,
+        Details,
+        Rc<RefCell<hasher::State>>,
+    ),
+    Error,
+>
+where
+    S: Store,
+{
     tracing::trace!("Validating bytes");
     let (input_type, process_read) =
         validate::validate_bytes_stream(state, bytes, &upload_query.limits)
@@ -119,8 +145,6 @@ where
     let details = Details::from_bytes_stream(state, bytes_stream)
         .with_poll_timer("details-from-bytes-stream")
         .await?;
-
-    drop(permit);
 
     Ok((input_type, identifier, details, hash_state))
 }
