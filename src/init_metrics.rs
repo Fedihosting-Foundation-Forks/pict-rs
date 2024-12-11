@@ -558,12 +558,17 @@ fn describe_generate() {
         GENERATE_PROCESS,
         "Timings for processing media or waiting for media to be processed"
     );
+    metrics::describe_histogram!(
+        GENERATE_BLURHASH,
+        "Timings for computing blurhashes for media"
+    );
 }
 
 pub(crate) const GENERATE_START: &str = "pict-rs.generate.start";
 pub(crate) const GENERATE_DURATION: &str = "pict-rs.generate.duration";
 pub(crate) const GENERATE_END: &str = "pict-rs.generate.end";
 pub(crate) const GENERATE_PROCESS: &str = "pict-rs.generate.process";
+pub(crate) const GENERATE_BLURHASH: &str = "pict-rs.generate.blurhash";
 
 fn describe_object_storage() {
     metrics::describe_histogram!(

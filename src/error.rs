@@ -174,6 +174,9 @@ pub(crate) enum UploadError {
     #[error("Failed external validation")]
     FailedExternalValidation,
 
+    #[error("Failed to decode image")]
+    Decode(#[source] image::error::ImageError),
+
     #[cfg(feature = "random-errors")]
     #[error("Randomly generated error for testing purposes")]
     RandomError,
@@ -217,6 +220,7 @@ impl UploadError {
             Self::InvalidJob(_, _) => ErrorCode::INVALID_JOB,
             Self::InvalidQuery(_) => ErrorCode::INVALID_QUERY,
             Self::InvalidJson(_) => ErrorCode::INVALID_JSON,
+            Self::Decode(_) => ErrorCode::DECODE_IMAGE,
             #[cfg(feature = "random-errors")]
             Self::RandomError => ErrorCode::RANDOM_ERROR,
         }

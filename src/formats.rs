@@ -138,6 +138,14 @@ impl InternalFormat {
             Self::Video(_) => None,
         }
     }
+
+    pub(crate) const fn image_rs_format(self) -> Option<::image::ImageFormat> {
+        match self {
+            Self::Image(format) => format.image_rs_format(),
+            Self::Animation(format) => Some(format.image_rs_format()),
+            Self::Video(_) => None,
+        }
+    }
 }
 
 impl ProcessableFormat {

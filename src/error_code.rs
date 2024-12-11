@@ -153,6 +153,9 @@ impl ErrorCode {
     pub(crate) const INVALID_JSON: ErrorCode = ErrorCode {
         code: "invalid-json",
     };
+    pub(crate) const DECODE_IMAGE: ErrorCode = ErrorCode {
+        code: "decode-image",
+    };
     #[cfg(feature = "random-errors")]
     pub(crate) const RANDOM_ERROR: ErrorCode = ErrorCode {
         code: "random-error",

@@ -96,6 +96,7 @@ url = { version = "2.5.2", features = ["serde"] }
 uuid = { version = "1.10.0", features = ["serde", "std", "v4", "v7"] }
 # pinned to rustls
 webpki-roots = "0.26.3"
+image = { version = "0.25.5", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 
 [dependencies.tracing-actix-web]
 version = "0.7.15"

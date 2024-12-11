@@ -1,11 +1,16 @@
-use std::ffi::{OsStr, OsString};
+use std::{
+    ffi::{OsStr, OsString},
+    time::Duration,
+};
 
 use tokio::io::AsyncReadExt;
 
 use crate::{
+    bytes_stream::BytesStream,
     details::Details,
     error::{Error, UploadError},
     formats::ProcessableFormat,
+    future::{WithMetrics, WithTimeout},
     magick::{MagickError, MAGICK_CONFIGURE_PATH, MAGICK_TEMPORARY_PATH},
     process::Process,
     repo::Hash,
@@ -14,6 +19,27 @@ use crate::{
 };
 
 pub(crate) async fn generate<S>(
+    state: &State<S>,
+    hash: Hash,
+    original_details: &Details,
+) -> Result<String, Error>
+where
+    S: Store + 'static,
+{
+    let permit = crate::process_semaphore().acquire().await?;
+
+    let blurhash = do_generate(state, hash, original_details)
+        .with_timeout(Duration::from_secs(state.config.media.process_timeout * 4))
+        .with_metrics(crate::init_metrics::GENERATE_BLURHASH)
+        .await
+        .map_err(|_| UploadError::ProcessTimeout)??;
+
+    drop(permit);
+
+    Ok(blurhash)
+}
+
+pub(crate) async fn do_generate<S>(
     state: &State<S>,
     hash: Hash,
     original_details: &Details,
@@ -35,38 +61,78 @@ where
 
     let stream = state.store.to_stream(&identifier, None, None).await?;
 
-    let blurhash = read_rgba_command(
-        state,
-        input_details
-            .internal_format()
-            .processable_format()
-            .expect("not a video"),
-    )
-    .await?
-    .drive_with_stream(stream)
-    .with_stdout(|mut stdout| async move {
-        let mut encoder = blurhash_update::Encoder::auto(blurhash_update::ImageBounds {
-            width: input_details.width() as _,
-            height: input_details.height() as _,
-        });
+    match input_details.internal_format().image_rs_format() {
+        // supported pure-rust image decoders
+        Some(
+            format @ image::ImageFormat::Gif
+            | format @ image::ImageFormat::Jpeg
+            | format @ image::ImageFormat::Png
+            | format @ image::ImageFormat::WebP,
+        ) => {
+            let bytes_stream = BytesStream::try_from_stream(stream).await?;
 
-        let mut buf = [0u8; 1024 * 8];
+            let blurhash = crate::sync::spawn_blocking("image-blurhash", move || {
+                let mut vec = Vec::with_capacity(bytes_stream.len());
 
-        loop {
-            let n = stdout.read(&mut buf).await?;
+                for bytes in bytes_stream {
+                    vec.extend(bytes);
+                }
 
-            if n == 0 {
-                break;
-            }
+                let raw_image = image::ImageReader::with_format(std::io::Cursor::new(vec), format)
+                    .decode()
+                    .map_err(UploadError::Decode)?
+                    .into_rgba8();
 
-            encoder.update(&buf[..n]);
+                let blurhash = blurhash_update::auto_encode(
+                    blurhash_update::ImageBounds {
+                        width: raw_image.width(),
+                        height: raw_image.height(),
+                    },
+                    raw_image.as_raw(),
+                );
+
+                Ok(blurhash) as Result<_, UploadError>
+            })
+            .await
+            .map_err(|_| UploadError::Canceled)??;
+
+            Ok(blurhash)
         }
+        _ => {
+            let blurhash = read_rgba_command(
+                state,
+                input_details
+                    .internal_format()
+                    .processable_format()
+                    .expect("not a video"),
+            )
+            .await?
+            .drive_with_stream(stream)
+            .with_stdout(|mut stdout| async move {
+                let mut encoder = blurhash_update::Encoder::auto(blurhash_update::ImageBounds {
+                    width: input_details.width() as _,
+                    height: input_details.height() as _,
+                });
 
-        Ok(encoder.finalize()) as std::io::Result<String>
-    })
-    .await??;
+                let mut buf = [0u8; 1024 * 8];
 
-    Ok(blurhash)
+                loop {
+                    let n = stdout.read(&mut buf).await?;
+
+                    if n == 0 {
+                        break;
+                    }
+
+                    encoder.update(&buf[..n]);
+                }
+
+                Ok(encoder.finalize()) as std::io::Result<String>
+            })
+            .await??;
+
+            Ok(blurhash)
+        }
+    }
 }
 
 async fn read_rgba_command<S>(

@@ -81,4 +81,13 @@ impl AnimationFormat {
             Self::Webp => super::mimes::image_webp(),
         }
     }
+
+    pub(super) const fn image_rs_format(self) -> image::ImageFormat {
+        match self {
+            Self::Apng => image::ImageFormat::Png,
+            Self::Avif => image::ImageFormat::Avif,
+            Self::Gif => image::ImageFormat::Gif,
+            Self::Webp => image::ImageFormat::WebP,
+        }
+    }
 }

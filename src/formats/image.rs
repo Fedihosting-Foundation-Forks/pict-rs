@@ -99,4 +99,14 @@ impl ImageFormat {
             Self::Webp => super::mimes::image_webp(),
         }
     }
+
+    pub(super) const fn image_rs_format(self) -> Option<image::ImageFormat> {
+        match self {
+            Self::Avif => Some(image::ImageFormat::Avif),
+            Self::Jpeg => Some(image::ImageFormat::Jpeg),
+            Self::Jxl => None,
+            Self::Png => Some(image::ImageFormat::Png),
+            Self::Webp => Some(image::ImageFormat::WebP),
+        }
+    }
 }
