@@ -25,9 +25,9 @@ where
 
         #[cfg(feature = "random-errors")]
         {
-            use nanorand::Rng;
+            use rand::Rng;
 
-            if nanorand::tls_rng().generate_range(0..25) < 1 {
+            if rand::thread_rng().gen_range(0..25) < 1 {
                 return Err(crate::error::UploadError::RandomError).retry();
             }
         }

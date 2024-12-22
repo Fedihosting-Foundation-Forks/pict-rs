@@ -111,9 +111,9 @@ pub(crate) fn error_injector(
         while let Some(item) = streamer.try_next().await? {
             yielder.yield_ok(item).await;
 
-            use nanorand::Rng;
+            use rand::Rng;
 
-            if nanorand::tls_rng().generate_range(0..1000) < 1 {
+            if rand::thread_rng().gen_range(0..1000) < 1 {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::Other,
                     crate::error::UploadError::RandomError,

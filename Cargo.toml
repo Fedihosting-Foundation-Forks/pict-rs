@@ -20,7 +20,7 @@ strip = true
 default = []
 io-uring = ["dep:tokio-uring", "sled/io_uring", "actix-web/experimental-io-uring"]
 poll-timer-warnings = []
-random-errors = ["dep:nanorand"]
+random-errors = ["dep:rand"]
 
 [dependencies]
 actix-form-data = "0.7.0-beta.8"
@@ -44,7 +44,7 @@ md-5 = "0.10.6"
 metrics = "0.24.0"
 metrics-exporter-prometheus = { version = "0.16.0", default-features = false, features = ["http-listener"] }
 mime = "0.3.17"
-nanorand = { version = "0.7.0", optional = true }
+rand = { version = "0.8.5", optional = true }
 object_store = { version = "0.11.0", features = ["aws"] }
 opentelemetry_sdk = { version = "0.27.0", features = ["rt-tokio"] }
 opentelemetry = "0.27.0"
