@@ -2245,7 +2245,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "pin-project-lite",
- "rand 0.8.5",
+ "rand 0.9.0",
  "refinery",
  "reqwest",
  "reqwest-middleware",

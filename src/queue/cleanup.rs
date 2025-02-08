@@ -27,7 +27,7 @@ where
         {
             use rand::Rng;
 
-            if rand::thread_rng().gen_range(0..25) < 1 {
+            if rand::rng().random_range(0..25) < 1 {
                 return Err(crate::error::UploadError::RandomError).retry();
             }
         }

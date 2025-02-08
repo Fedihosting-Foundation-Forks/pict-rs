@@ -113,7 +113,7 @@ pub(crate) fn error_injector(
 
             use rand::Rng;
 
-            if rand::thread_rng().gen_range(0..1000) < 1 {
+            if rand::rng().random_range(0..1000) < 1 {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::Other,
                     crate::error::UploadError::RandomError,
