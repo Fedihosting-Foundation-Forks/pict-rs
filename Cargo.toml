@@ -32,7 +32,7 @@ bb8 = "0.8.5"
 blurhash-update = "0.1.0"
 clap = { version = "4.5.9", features = ["derive"] }
 color-eyre = "0.6.3"
-config = { version = "0.14.0", default-features = false, features = ["json", "ron", "toml", "yaml"] }
+config = { version = "0.15.7", default-features = false, features = ["json", "ron", "toml", "yaml"] }
 console-subscriber = "0.4.0"
 dashmap = "6.0.1"
 diesel = { version = "2.2.1", features = ["postgres_backend", "serde_json", "time", "uuid"] }
