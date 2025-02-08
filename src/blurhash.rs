@@ -3,10 +3,11 @@ use std::{
     time::Duration,
 };
 
+use streem::IntoStreamer;
 use tokio::io::AsyncReadExt;
 
 use crate::{
-    bytes_stream::BytesStream,
+    bytes_reader::BytesReader,
     details::Details,
     error::{Error, UploadError},
     formats::ProcessableFormat,
@@ -73,16 +74,10 @@ where
             | format @ image::ImageFormat::Png
             | format @ image::ImageFormat::WebP,
         ) => {
-            let bytes_stream = BytesStream::try_from_stream(stream).await?;
+            let (tx, bytes_reader) = BytesReader::new(8);
 
-            let blurhash = crate::sync::spawn_blocking("image-blurhash", move || {
-                let mut vec = Vec::with_capacity(bytes_stream.len());
-
-                for bytes in bytes_stream {
-                    vec.extend(bytes);
-                }
-
-                let raw_image = image::ImageReader::with_format(std::io::Cursor::new(vec), format)
+            let blurhash_task = crate::sync::spawn_blocking("image-blurhash", move || {
+                let raw_image = image::ImageReader::with_format(bytes_reader, format)
                     .decode()
                     .map_err(UploadError::Decode)?
                     .into_rgba8();
@@ -96,9 +91,17 @@ where
                 );
 
                 Ok(blurhash) as Result<_, UploadError>
-            })
-            .await
-            .map_err(|_| UploadError::Canceled)??;
+            });
+
+            let stream = std::pin::pin!(stream);
+            let mut streamer = stream.into_streamer();
+
+            while let Some(res) = streamer.next().await {
+                tx.send(res).await.map_err(|_| UploadError::Canceled)?;
+            }
+            drop(tx);
+
+            let blurhash = blurhash_task.await.map_err(|_| UploadError::Canceled)??;
 
             Ok(blurhash)
         }

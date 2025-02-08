@@ -1,5 +1,6 @@
 mod backgrounded;
 mod blurhash;
+mod bytes_reader;
 mod bytes_stream;
 mod config;
 mod details;
