@@ -3,7 +3,7 @@ use color_eyre::config::Theme;
 use console_subscriber::ConsoleLayer;
 use opentelemetry::{trace::TracerProvider, KeyValue};
 use opentelemetry_otlp::WithExportConfig;
-use opentelemetry_sdk::{propagation::TraceContextPropagator, Resource};
+use opentelemetry_sdk::{propagation::TraceContextPropagator, trace::SdkTracerProvider, Resource};
 use tracing::subscriber::set_global_default;
 use tracing_error::ErrorLayer;
 use tracing_log::LogTracer;
@@ -81,12 +81,13 @@ where
             .with_endpoint(url.as_str())
             .build()?;
 
-        let tracer = opentelemetry_sdk::trace::TracerProvider::builder()
-            .with_resource(Resource::new(vec![KeyValue::new(
-                "service.name",
-                otel.service_name.clone(),
-            )]))
-            .with_batch_exporter(exporter, opentelemetry_sdk::runtime::Tokio)
+        let tracer = SdkTracerProvider::builder()
+            .with_resource(
+                Resource::builder()
+                    .with_attribute(KeyValue::new("service.name", otel.service_name.clone()))
+                    .build(),
+            )
+            .with_batch_exporter(exporter)
             .build();
 
         let otel_layer = tracing_opentelemetry::layer()
