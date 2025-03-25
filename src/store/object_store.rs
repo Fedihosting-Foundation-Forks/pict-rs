@@ -245,9 +245,6 @@ impl Store for ObjectStore {
         from_start: Option<u64>,
         len: Option<u64>,
     ) -> Result<LocalBoxStream<'static, std::io::Result<Bytes>>, StoreError> {
-        let from_start = from_start.map(|u| u as usize);
-        let len = len.map(|u| u as usize);
-
         let range = match (from_start, len) {
             (Some(start), Some(length)) => Some((start..start + length).into()),
             (Some(start), None) => Some((start..).into()),
