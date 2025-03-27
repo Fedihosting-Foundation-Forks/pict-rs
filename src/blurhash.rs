@@ -97,7 +97,11 @@ where
             let mut streamer = stream.into_streamer();
 
             while let Some(res) = streamer.next().await {
-                tx.send(res).await.map_err(|_| UploadError::Canceled)?;
+                if tx.send(res).await.is_err() {
+                    // not sending isn't an error, we can sometimes compute blurhashes without the
+                    // entire body
+                    break;
+                }
             }
             drop(tx);
 
