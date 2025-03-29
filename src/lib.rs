@@ -38,6 +38,7 @@ mod tls;
 mod tmp_file;
 
 use actix_form_data::{Field, Form, FormData, Multipart, Value};
+use actix_web::body::SizedStream;
 use actix_web::{
     guard,
     http::header::{CacheControl, CacheDirective, LastModified, Range, ACCEPT_RANGES},
@@ -1244,7 +1245,7 @@ async fn ranged_file_head_resp<S: Store + 'static>(
     range: Option<web::Header<Range>>,
     details: Details,
 ) -> Result<HttpResponse, Error> {
-    let builder = if let Some(web::Header(range_header)) = range {
+    let (builder, content_length) = if let Some(web::Header(range_header)) = range {
         //Range header exists - return as ranged
         if let Some(range) = range::single_bytes_range(&range_header) {
             let len = store.len(&identifier).await?;
@@ -1252,17 +1253,26 @@ async fn ranged_file_head_resp<S: Store + 'static>(
             if let Some(content_range) = range::to_content_range(range, len) {
                 let mut builder = HttpResponse::PartialContent();
                 builder.insert_header(content_range);
-                builder
+                (
+                    builder,
+                    Some(range::to_ranged_content_length(range, len).ok_or(UploadError::Range)?),
+                )
             } else {
-                HttpResponse::RangeNotSatisfiable()
+                (HttpResponse::RangeNotSatisfiable(), None)
             }
         } else {
             return Err(UploadError::Range.into());
         }
     } else {
         // no range header
-        HttpResponse::Ok()
+        (HttpResponse::Ok(), Some(store.len(&identifier).await?))
     };
+
+    // dummy stream to allow actix to calculate content length, will not be read
+    let sized_stream = SizedStream::new(
+        content_length.unwrap_or(0),
+        empty::<Result<_, std::io::Error>>(),
+    );
 
     Ok(srv_head(
         builder,
@@ -1270,7 +1280,7 @@ async fn ranged_file_head_resp<S: Store + 'static>(
         7 * DAYS,
         details.system_time(),
     )
-    .finish())
+    .body(sized_stream))
 }
 
 async fn ranged_file_resp<S: Store + 'static>(
@@ -1288,6 +1298,9 @@ async fn ranged_file_resp<S: Store + 'static>(
             if let Some(content_range) = range::to_content_range(range, len) {
                 let mut builder = HttpResponse::PartialContent();
                 builder.insert_header(content_range);
+                builder.no_chunking(
+                    range::to_ranged_content_length(range, len).ok_or(UploadError::Range)?,
+                );
                 (
                     builder,
                     Either::left(Either::left(
@@ -1310,7 +1323,9 @@ async fn ranged_file_resp<S: Store + 'static>(
         if not_found {
             (HttpResponse::NotFound(), Either::right(stream))
         } else {
-            (HttpResponse::Ok(), Either::right(stream))
+            let mut builder = HttpResponse::Ok();
+            builder.no_chunking(store.len(&identifier).await?);
+            (builder, Either::right(stream))
         }
     };
 

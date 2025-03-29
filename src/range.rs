@@ -51,3 +51,15 @@ pub(crate) fn to_content_range(
             })
         })
 }
+
+pub(crate) fn to_ranged_content_length(
+    byte_range: &ByteRangeSpec,
+    total_content_length: u64,
+) -> Option<u64> {
+    byte_range
+        .to_satisfiable_range(total_content_length)
+        .map(|(start, end)| {
+            // END IS INCLUSIVE
+            end + 1 - start
+        })
+}
