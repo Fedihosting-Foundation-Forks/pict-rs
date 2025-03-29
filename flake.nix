@@ -66,6 +66,8 @@
             tokio-console
           ];
 
+          RUSTFLAGS = "--cfg tokio_unstable --cfg system_deps";
+
           RUST_SRC_PATH = "${pkgs.rust.packages.stable.rustPlatform.rustLibSrc}";
         };
       });
