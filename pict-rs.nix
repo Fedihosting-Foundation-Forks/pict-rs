@@ -18,10 +18,10 @@ rustPlatform.buildRustPackage {
     lockFile = ./Cargo.lock;
   };
 
-  nativeBuildInputs = [ stdenv makeWrapper ];
+  nativeBuildInputs = [ stdenv makeWrapper exiftool ffmpeg6_pict-rs imagemagick_pict-rs ];
   buildInputs = lib.optionals stdenv.isDarwin [ Security ];
 
-  RUSTFLAGS = "--cfg tokio_unstable";
+  RUSTFLAGS = "--cfg tokio_unstable --cfg system_deps";
   TARGET_CC = "${stdenv.cc}/bin/${stdenv.cc.targetPrefix}cc";
   TARGET_AR = "${stdenv.cc}/bin/${stdenv.cc.targetPrefix}ar";
 
