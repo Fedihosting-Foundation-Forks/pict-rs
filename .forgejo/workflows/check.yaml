@@ -63,12 +63,24 @@ jobs:
         with:
           version: 7.1.1-46
       -
+        name: Run library tests
+        run: |
+          cargo test --lib
+      -
         name: Run integration tests
         run: |
-          cargo test
+          set -x
+          for test in animation background basic content_length details image process
+          do
+            cargo test --test $test
+          done
         env:
           RUSTFLAGS: --cfg tokio_unstable --cfg system_deps
           LD_LIBRARY_PATH: "/usr/local/lib"
+      -
+        name: Run doctests
+        run: |
+          cargo test --doc
 
 
   check:
