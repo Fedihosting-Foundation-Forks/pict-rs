@@ -3,6 +3,7 @@ use crate::{
     formats::{AnimationFormat, AudioCodec, ImageFormat, VideoCodec},
     serde_str::Serde,
 };
+use serde::Deserialize;
 use std::{collections::BTreeSet, net::SocketAddr, path::PathBuf};
 use url::Url;
 
@@ -222,6 +223,7 @@ pub(crate) struct Media {
     #[serde(skip_serializing_if = "Option::is_none")]
     preprocess_steps: Option<PreprocessSteps>,
 
+    #[serde(deserialize_with = "deserialize_filters")]
     pub(crate) filters: BTreeSet<String>,
 
     pub(crate) retention: Retention,
@@ -233,6 +235,23 @@ pub(crate) struct Media {
     pub(crate) animation: Animation,
 
     pub(crate) video: Video,
+}
+
+fn deserialize_filters<'de, D>(deserializer: D) -> Result<BTreeSet<String>, D::Error>
+where
+    D: serde::de::Deserializer<'de>,
+{
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum StringOrSet {
+        String(String),
+        Set(BTreeSet<String>),
+    }
+
+    match StringOrSet::deserialize(deserializer)? {
+        StringOrSet::String(s) => Ok(s.split(',').map(|s| s.to_string()).collect()),
+        StringOrSet::Set(set) => Ok(set),
+    }
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
