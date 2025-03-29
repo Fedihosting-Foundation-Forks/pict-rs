@@ -63,9 +63,25 @@ jobs:
         with:
           version: 7.1.1-46
       -
+        name: Run library tests
+        run: |
+          cargo test --lib
+        env:
+          RUSTFLAGS: --cfg tokio_unstable --cfg system_deps
+      -
+        name: Run doctests
+        run: |
+          cargo test --doc
+        env:
+          RUSTFLAGS: --cfg tokio_unstable --cfg system_deps
+      -
         name: Run integration tests
         run: |
-          cargo test
+          set -x
+          for testFile in $(ls tests/*.rs)
+          do
+            cargo test --test ${${testFile#tests/}%.rs}
+          done
         env:
           RUSTFLAGS: --cfg tokio_unstable --cfg system_deps
           LD_LIBRARY_PATH: "/usr/local/lib"

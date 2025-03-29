@@ -69,22 +69,22 @@ jobs:
         env:
           RUSTFLAGS: --cfg tokio_unstable --cfg system_deps
       -
-        name: Run integration tests
-        run: |
-          set -x
-          for test in animation background basic content_length details image process
-          do
-            cargo test --test $test
-          done
-        env:
-          RUSTFLAGS: --cfg tokio_unstable --cfg system_deps
-          LD_LIBRARY_PATH: "/usr/local/lib"
-      -
         name: Run doctests
         run: |
           cargo test --doc
         env:
           RUSTFLAGS: --cfg tokio_unstable --cfg system_deps
+      -
+        name: Run integration tests
+        run: |
+          set -x
+          for testFile in $(ls tests/*.rs)
+          do
+            cargo test --test ${${testFile#tests/}%.rs}
+          done
+        env:
+          RUSTFLAGS: --cfg tokio_unstable --cfg system_deps
+          LD_LIBRARY_PATH: "/usr/local/lib"
 
 
   check:
