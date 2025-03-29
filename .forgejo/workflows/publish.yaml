@@ -80,7 +80,9 @@ jobs:
           set -x
           for testFile in $(ls tests/*.rs)
           do
-            cargo test --test ${${testFile#tests/}%.rs}
+            testFile=${testFile#tests/}
+            testFile=${testFile%.rs}
+            cargo test --test $testFile
           done
         env:
           RUSTFLAGS: --cfg tokio_unstable --cfg system_deps
