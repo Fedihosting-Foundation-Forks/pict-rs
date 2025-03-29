@@ -59,30 +59,9 @@ jobs:
           apt-get -y install ffmpeg exiftool
       -
         name: Install imagemagick
-        run: |
-          set -x
-          apt-get update
-          apt-get -y install \
-              build-essential \
-              libgif-dev \
-              libheif-dev \
-              libjpeg-dev \
-              libjxl-dev \
-              liblcms2-dev \
-              libltdl-dev \
-              libpng-dev \
-              libtiff-dev \
-              libwebp-dev \
-              libxml2-dev
-          git clone --depth 1 \
-              --branch 7.1.1-46 \
-              https://github.com/ImageMagick/ImageMagick.git \
-              ImageMagick-7.1.1
-          cd ImageMagick-7.1.1
-          ./configure
-          make -j $(nproc)
-          make install
-          cd ..
+        uses: https://git.asonix.dog/asonix/actions/install-imagemagick@main
+        with:
+          version: 7.1.1-46
       -
         name: Run integration tests
         run: |
