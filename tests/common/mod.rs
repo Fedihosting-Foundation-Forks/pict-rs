@@ -1,6 +1,12 @@
 #![allow(dead_code)]
 
-use std::future::Future;
+use std::{future::Future, str::FromStr};
+
+use opentelemetry_sdk::propagation::TraceContextPropagator;
+use tracing::subscriber::set_global_default;
+use tracing_error::ErrorLayer;
+use tracing_log::LogTracer;
+use tracing_subscriber::{fmt::format::FmtSpan, layer::SubscriberExt, EnvFilter, Layer, Registry};
 
 pub fn with_pict_rs<F, Fut>(config: serde_json::Value, callback: F) -> color_eyre::Result<()>
 where
@@ -13,6 +19,10 @@ where
         .block_on(async move {
             tokio::task::LocalSet::new()
                 .run_until(async move {
+                    if init_tracing().is_err() {
+                        tracing::info!("tracing already enabled");
+                    };
+
                     let mut pict_rs_handle = spawn_pict_rs(config);
 
                     // give time to spin up
@@ -79,6 +89,25 @@ fn spawn_pict_rs(config: serde_json::Value) -> tokio::task::JoinHandle<()> {
     })
 }
 
+fn init_tracing() -> color_eyre::Result<()> {
+    LogTracer::init()?;
+
+    opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
+
+    let format_layer = tracing_subscriber::fmt::layer()
+        .with_test_writer()
+        .with_span_events(FmtSpan::NEW | FmtSpan::CLOSE)
+        .with_filter(EnvFilter::from_str("info")?);
+
+    let subscriber = Registry::default()
+        .with(format_layer)
+        .with(ErrorLayer::default());
+
+    set_global_default(subscriber)?;
+
+    Ok(())
+}
+
 #[derive(Debug, serde::Deserialize)]
 #[serde(untagged)]
 pub enum PictRsResult<T> {
@@ -112,14 +141,6 @@ pub struct UploadResponse {
 pub struct File {
     pub delete_token: String,
     pub file: String,
-    pub details: Details,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct DetailsResponse {
-    pub msg: OkString,
-
-    #[serde(flatten)]
     pub details: Details,
 }
 
