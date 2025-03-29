@@ -79,7 +79,7 @@ fn spawn_pict_rs(config: serde_json::Value) -> tokio::task::JoinHandle<()> {
     })
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 #[serde(untagged)]
 pub enum PictRsResult<T> {
     Ok(T),
@@ -95,27 +95,27 @@ impl<T> PictRsResult<T> {
     }
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 pub enum OkString {
     #[serde(rename = "ok")]
     Ok,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 pub struct UploadResponse {
     pub msg: OkString,
 
     pub files: Vec<File>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 pub struct File {
     pub delete_token: String,
     pub file: String,
     pub details: Details,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 pub struct DetailsResponse {
     pub msg: OkString,
 
@@ -123,7 +123,7 @@ pub struct DetailsResponse {
     pub details: Details,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
 pub struct Details {
     pub width: u16,
     pub height: u16,
