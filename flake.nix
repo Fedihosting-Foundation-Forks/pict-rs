@@ -58,6 +58,7 @@
             self.packages.${system}.ffmpeg6_pict-rs
             jq
             minio-client
+            postgresql_16
             rust-analyzer
             rustc
             rustfmt
