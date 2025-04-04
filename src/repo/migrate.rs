@@ -18,8 +18,6 @@ use crate::{
     store::Store,
 };
 
-const GENERATOR_KEY: &str = "last-path";
-
 #[tracing::instrument(skip_all)]
 pub(crate) async fn migrate_repo(old_repo: ArcRepo, new_repo: ArcRepo) -> Result<(), Error> {
     tracing::info!("Running checks");
@@ -57,12 +55,6 @@ pub(crate) async fn migrate_repo(old_repo: ArcRepo, new_repo: ArcRepo) -> Result
 
             tracing::info!("Migration {percent}% complete - {index}/{total_size}");
         }
-    }
-
-    if let Some(generator_state) = old_repo.get(GENERATOR_KEY).await? {
-        new_repo
-            .set(GENERATOR_KEY, generator_state.to_vec().into())
-            .await?;
     }
 
     if let Some(generator_state) = old_repo.get(crate::NOT_FOUND_KEY).await? {
@@ -143,13 +135,6 @@ pub(crate) async fn migrate_04<S: Store + 'static>(
 
             tracing::info!("Migration {percent}% complete - {index}/{total_size}");
         }
-    }
-
-    if let Some(generator_state) = old_repo.get(GENERATOR_KEY).await? {
-        state
-            .repo
-            .set(GENERATOR_KEY, generator_state.to_vec().into())
-            .await?;
     }
 
     if let Some(generator_state) = old_repo.get(crate::NOT_FOUND_KEY).await? {
