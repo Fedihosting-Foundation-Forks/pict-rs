@@ -97,7 +97,7 @@ impl Alias {
 }
 
 fn split_at_dot(s: &str) -> Option<(&str, &str)> {
-    let index = s.find('.')?;
+    let index = s.rfind('.')?;
 
     Some(s.split_at(index))
 }
@@ -270,5 +270,37 @@ mod tests {
                 extension: Some(String::from(".mp4")),
             }
         )
+    }
+
+    #[test]
+    fn valid_utf8_uuid() {
+        let bytes = "abcdefghijklmnop";
+        let uuid = Uuid::from_slice(bytes.as_bytes()).unwrap();
+
+        let alias_str = format!("{bytes}.mp4");
+        let alias = Alias::from_existing(&alias_str);
+
+        assert_eq!(
+            alias,
+            Alias {
+                id: MaybeUuid::Uuid(uuid),
+                extension: Some(String::from(".mp4")),
+            }
+        );
+    }
+
+    #[test]
+    fn valid_utf8_uuid_matches() {
+        let bytes = "abcdefghijklmnop";
+        let uuid = Uuid::from_slice(bytes.as_bytes()).unwrap();
+
+        let alias_str = format!("{bytes}.mp4");
+        let alias = Alias::from_existing(&alias_str);
+
+        let alias_str_2 = format!("{uuid}.mp4");
+        let alias_2 = Alias::from_existing(&alias_str_2);
+
+        assert_ne!(alias_str, alias_str_2);
+        assert_eq!(alias, alias_2);
     }
 }

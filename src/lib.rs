@@ -2208,11 +2208,15 @@ impl PictRsConfiguration {
 
                 return Ok(());
             }
-            Operation::MigrateRepo { from, to } => {
+            Operation::MigrateRepo {
+                concurrency,
+                from,
+                to,
+            } => {
                 let from = Repo::open(from).await?.to_arc();
                 let to = Repo::open(to).await?.to_arc();
 
-                repo::migrate_repo(from, to).await?;
+                repo::migrate_repo(from, to, concurrency).await?;
                 return Ok(());
             }
         }

@@ -398,7 +398,7 @@ impl Args {
                     }
                 }
             }
-            Command::MigrateRepo(MigrateRepo { repo }) => {
+            Command::MigrateRepo(MigrateRepo { concurrency, repo }) => {
                 let server = Server::default();
                 let client = Client::default();
                 let upgrade = Upgrade::default();
@@ -420,6 +420,7 @@ impl Args {
                                 store: None,
                             },
                             operation: Operation::MigrateRepo {
+                                concurrency,
                                 from: from.into(),
                                 to: to.into(),
                             },
@@ -439,6 +440,7 @@ impl Args {
                                 store: None,
                             },
                             operation: Operation::MigrateRepo {
+                                concurrency,
                                 from: from.into(),
                                 to: to.into(),
                             },
@@ -460,6 +462,7 @@ impl Args {
                                 store: None,
                             },
                             operation: Operation::MigrateRepo {
+                                concurrency,
                                 from: from.into(),
                                 to: to.into(),
                             },
@@ -479,6 +482,7 @@ impl Args {
                                 store: None,
                             },
                             operation: Operation::MigrateRepo {
+                                concurrency,
                                 from: from.into(),
                                 to: to.into(),
                             },
@@ -510,6 +514,7 @@ pub(crate) enum Operation {
         to: crate::config::primitives::Store,
     },
     MigrateRepo {
+        concurrency: usize,
         from: crate::config::file::Repo,
         to: crate::config::file::Repo,
     },
@@ -1231,8 +1236,9 @@ struct Run {
     #[arg(long)]
     read_only: bool,
 
-    /// Allow running without ffmpeg, imagemagick, or exiftool. This will allow hosting arbitrary
-    /// files and provide inaccurate metadata for uploaded media
+    /// Allow running without ffmpeg, imagemagick, or exiftool.
+    ///
+    /// This will allow hosting arbitrary files and provide inaccurate metadata for uploaded media
     #[arg(long)]
     danger_dummy_mode: bool,
 
@@ -1273,9 +1279,10 @@ struct MigrateStore {
     #[arg(long)]
     skip_missing_files: bool,
 
-    /// How many hashes pict-rs should attempt to migrate at the same time. This does not
-    /// correspond to a thread count, but instead how many in-flight migrations can happen.
-    /// Increasing this number may improve throughput
+    /// How many hashes pict-rs should attempt to migrate at the same time.
+    ///
+    /// This does not correspond to a thread count, but instead how many in-flight migrations can
+    /// happen. Increasing this number may improve throughput
     #[arg(long, default_value = "32")]
     concurrency: usize,
 
@@ -1285,6 +1292,13 @@ struct MigrateStore {
 
 #[derive(Debug, Parser)]
 struct MigrateRepo {
+    /// How many hashes pict-rs should attempt to migrate at the same time.
+    ///
+    /// This does not correspond to a thread count, but instead how many in-flight migrations can
+    /// happen. Increasing this number may improve throughput
+    #[arg(short, long, default_value = "32")]
+    concurrency: usize,
+
     #[command(subcommand)]
     repo: MigrateRepoFrom,
 }
