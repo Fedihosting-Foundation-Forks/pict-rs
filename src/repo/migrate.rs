@@ -19,7 +19,11 @@ use crate::{
 };
 
 #[tracing::instrument(skip_all)]
-pub(crate) async fn migrate_repo(old_repo: ArcRepo, new_repo: ArcRepo) -> Result<(), Error> {
+pub(crate) async fn migrate_repo(
+    old_repo: ArcRepo,
+    new_repo: ArcRepo,
+    concurrency: usize,
+) -> Result<(), Error> {
     tracing::info!("Running checks");
     if let Err(e) = old_repo.health_check().await {
         tracing::warn!("Old repo is not configured correctly");
@@ -35,6 +39,8 @@ pub(crate) async fn migrate_repo(old_repo: ArcRepo, new_repo: ArcRepo) -> Result
     tracing::info!("Checks complete, migrating repo");
     tracing::info!("{total_size} hashes will be migrated");
 
+    let mut set = JoinSet::new();
+
     let hash_stream = std::pin::pin!(old_repo.hashes());
     let mut hash_stream = hash_stream.into_streamer();
 
@@ -43,17 +49,24 @@ pub(crate) async fn migrate_repo(old_repo: ArcRepo, new_repo: ArcRepo) -> Result
         tracing::trace!("migrate_repo: looping");
 
         if let Ok(hash) = res {
-            migrate_hash(old_repo.clone(), new_repo.clone(), hash).await;
+            set.spawn_local(migrate_hash(old_repo.clone(), new_repo.clone(), hash));
         } else {
             tracing::warn!("Failed to read hash, skipping");
         }
 
-        index += 1;
+        while set.len() >= concurrency {
+            tracing::trace!("migrate: join looping");
+            if set.join_next().await.is_some() {
+                index += 1;
 
-        if index % pct == 0 {
-            let percent = index / pct;
+                if index % pct == 0 {
+                    let percent = index / pct;
 
-            tracing::info!("Migration {percent}% complete - {index}/{total_size}");
+                    tracing::info!("Migration {percent}% complete - {index}/{total_size}");
+                }
+            } else {
+                break;
+            }
         }
     }
 
@@ -121,6 +134,8 @@ pub(crate) async fn migrate_04<S: Store + 'static>(
 
                     tracing::info!("Migration {percent}% complete - {index}/{total_size}");
                 }
+            } else {
+                break;
             }
         }
     }
@@ -149,6 +164,7 @@ pub(crate) async fn migrate_04<S: Store + 'static>(
     Ok(())
 }
 
+#[tracing::instrument(skip_all)]
 async fn migrate_hash(old_repo: ArcRepo, new_repo: ArcRepo, hash: Hash) {
     let mut hash_failures = 0;
 
