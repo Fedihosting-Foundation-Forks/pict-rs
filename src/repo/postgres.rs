@@ -386,10 +386,12 @@ impl PostgresRepo {
 
         let notifications = Arc::new(handle);
 
-        Ok(PostgresRepo {
+        let repo = PostgresRepo {
             inner,
             notifications,
-        })
+        };
+
+        Ok(repo)
     }
 
     async fn get_connection(
@@ -492,6 +494,117 @@ impl PostgresRepo {
             .await
             .map_err(|_| PostgresError::DbTimeout)?
             .map_err(PostgresError::Diesel)?;
+
+        Ok(())
+    }
+
+    async fn fix_proxy(
+        &self,
+        old_alias: &str,
+        fixed_alias: &Alias,
+        conn: &mut PooledConnection<'_, AsyncPgConnection>,
+    ) -> Result<(), RepoError> {
+        use schema::proxies::dsl::*;
+
+        diesel::update(proxies)
+            .filter(alias.eq(old_alias))
+            .set(alias.eq(fixed_alias))
+            .execute(conn)
+            .await
+            .map_err(PostgresError::Diesel)?;
+
+        Ok(())
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub(super) async fn fix_tokens_and_aliases(&self) -> Result<(), RepoError> {
+        use schema::aliases::dsl::*;
+
+        const FIX_TOKENS_AND_ALIASES_KEY: &str = "fix-tokens-and-aliases";
+
+        // check if we already fixed the DB
+        if self.get(FIX_TOKENS_AND_ALIASES_KEY).await?.is_some() {
+            return Ok(());
+        }
+
+        let mut conn = self.get_connection().await?;
+
+        let total = aliases
+            .count()
+            .get_result::<i64>(&mut conn)
+            .await
+            .map_err(PostgresError::Diesel)?;
+
+        tracing::info!("Running alias & delete token fix script");
+        tracing::info!("Checking {total} aliases");
+
+        let mut max: Option<String> = None;
+        let mut fixed = 0;
+        let mut seen = 0;
+        let pct = (total / 100).max(1);
+
+        loop {
+            let page = if let Some(max) = max {
+                aliases
+                    .select((alias, token))
+                    .filter(alias.lt(max))
+                    .order_by(alias.desc())
+                    .limit(1000)
+                    .get_results::<(String, String)>(&mut conn)
+                    .await
+            } else {
+                aliases
+                    .select((alias, token))
+                    .order_by(alias.desc())
+                    .limit(1000)
+                    .get_results::<(String, String)>(&mut conn)
+                    .await
+            };
+
+            let page = page.map_err(PostgresError::Diesel)?;
+
+            if page.is_empty() {
+                break;
+            }
+
+            max = page.last().map(|(a, _)| a.to_string());
+
+            for (old_alias, old_token) in page {
+                let fixed_alias = Alias::from_existing(&old_alias);
+                let fixed_token = DeleteToken::from_existing(&old_token);
+
+                if fixed_alias.to_string() != old_alias || fixed_token.to_string() != old_token {
+                    tracing::info!("Fixing alias {old_alias} with token {old_token} - new alias {fixed_alias} and token {fixed_token}");
+
+                    let records = diesel::update(aliases)
+                        .filter(alias.eq(&old_alias))
+                        .set((alias.eq(&fixed_alias), token.eq(fixed_token)))
+                        .execute(&mut conn)
+                        .await
+                        .map_err(PostgresError::Diesel)?;
+
+                    if records > 0 {
+                        self.fix_proxy(&old_alias, &fixed_alias, &mut conn).await?;
+                    }
+
+                    fixed += 1;
+                }
+
+                seen += 1;
+
+                if (seen % pct) == 0 {
+                    let percent = seen / pct;
+                    tracing::info!("Fix {percent}% complete - {seen}/{total}");
+                }
+            }
+        }
+
+        drop(conn);
+
+        self.set(FIX_TOKENS_AND_ALIASES_KEY, Arc::from(Vec::from(b"fixed")))
+            .await?;
+
+        tracing::info!("Fix complete. {fixed} records required modification.");
 
         Ok(())
     }

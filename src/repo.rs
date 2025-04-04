@@ -906,6 +906,8 @@ impl Repo {
                 let repo =
                     self::postgres::PostgresRepo::connect(url, use_tls, certificate_file).await?;
 
+                repo.fix_tokens_and_aliases().await?;
+
                 Ok(Self::Postgres(repo))
             }
         }
@@ -920,9 +922,12 @@ impl Repo {
 }
 
 impl MaybeUuid {
+    // interpret 16 byte strings as UUIDs
     fn from_str(s: &str) -> Self {
         if let Ok(uuid) = Uuid::parse_str(s) {
             MaybeUuid::Uuid(uuid)
+        } else if let Ok(bytes) = s.as_bytes().try_into() {
+            MaybeUuid::Uuid(Uuid::from_bytes(bytes))
         } else {
             MaybeUuid::Name(s.into())
         }

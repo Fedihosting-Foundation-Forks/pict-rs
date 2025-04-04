@@ -39,14 +39,8 @@ where
 
 impl DeleteToken {
     pub(crate) fn from_existing(existing: &str) -> Self {
-        if let Ok(uuid) = Uuid::parse_str(existing) {
-            DeleteToken {
-                id: MaybeUuid::Uuid(uuid),
-            }
-        } else {
-            DeleteToken {
-                id: MaybeUuid::Name(existing.into()),
-            }
+        DeleteToken {
+            id: MaybeUuid::from_str(existing),
         }
     }
 
@@ -61,12 +55,14 @@ impl DeleteToken {
     }
 
     pub(crate) fn from_slice(bytes: &[u8]) -> Option<Self> {
-        if let Ok(s) = std::str::from_utf8(bytes) {
-            Some(DeleteToken::from_existing(s))
-        } else if bytes.len() == 16 {
+        // delete tokens were 10 character strings before they were UUIDs
+        // UUID strings are longer than 16 characters
+        if let Ok(b) = bytes.try_into() {
             Some(DeleteToken {
-                id: MaybeUuid::Uuid(Uuid::from_slice(bytes).ok()?),
+                id: MaybeUuid::Uuid(Uuid::from_bytes(b)),
             })
+        } else if let Ok(s) = std::str::from_utf8(bytes) {
+            Some(DeleteToken::from_existing(s))
         } else {
             None
         }
@@ -160,5 +156,34 @@ mod tests {
                 id: MaybeUuid::Uuid(uuid),
             }
         )
+    }
+
+    #[test]
+    fn valid_utf8_uuid() {
+        let bytes = "abcdefghijklmnop";
+        let uuid = Uuid::from_slice(bytes.as_bytes()).unwrap();
+
+        let delete_token = DeleteToken::from_existing(bytes);
+
+        assert_eq!(
+            delete_token,
+            DeleteToken {
+                id: MaybeUuid::Uuid(uuid),
+            }
+        );
+    }
+
+    #[test]
+    fn valid_utf8_uuid_matches() {
+        let bytes = "abcdefghijklmnop";
+        let uuid = Uuid::from_slice(bytes.as_bytes()).unwrap();
+
+        let delete_token = DeleteToken::from_existing(bytes);
+
+        let delete_token_str_2 = uuid.to_string();
+        let delete_token_2 = DeleteToken::from_existing(&delete_token_str_2);
+
+        assert_ne!(bytes, delete_token_str_2);
+        assert_eq!(delete_token, delete_token_2);
     }
 }
