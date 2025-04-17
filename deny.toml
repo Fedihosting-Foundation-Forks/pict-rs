@@ -235,6 +235,7 @@ skip = [
 
     # Ignore duplicates for systems we don't target
     "redox_syscall",
+    "windows-strings",
     "windows-sys",
     "windows_aarch64_gnullvm",
     "windows_aarch64_msvc",
