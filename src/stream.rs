@@ -205,14 +205,20 @@ where
     })
 }
 
-pub(crate) fn from_iterator<I>(iterator: I, buffer: usize) -> impl Stream<Item = I::Item> + Send
+pub(crate) fn from_unsend_iterator<F, I>(
+    iterator_fn: F,
+    buffer: usize,
+) -> impl Stream<Item = I::Item> + Send
 where
-    I: IntoIterator + Send + 'static,
+    F: FnOnce() -> I + Send + 'static,
+    I: IntoIterator + 'static,
     I::Item: Send + Sync,
 {
     let (tx, mut rx) = crate::sync::channel(buffer);
 
     let handle = crate::sync::spawn_blocking("blocking-iterator", move || {
+        let iterator = (iterator_fn)();
+
         for value in iterator {
             if tx.blocking_send(value).is_err() {
                 break;
@@ -231,6 +237,14 @@ where
 
         let _ = handle.await;
     })
+}
+
+pub(crate) fn from_iterator<I>(iterator: I, buffer: usize) -> impl Stream<Item = I::Item> + Send
+where
+    I: IntoIterator + Send + 'static,
+    I::Item: Send + Sync,
+{
+    from_unsend_iterator(move || iterator, buffer)
 }
 
 pub(crate) fn map<S, I1, I2, F>(stream: S, f: F) -> impl Stream<Item = I2>

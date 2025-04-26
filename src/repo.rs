@@ -17,6 +17,7 @@ use std::{fmt::Debug, sync::Arc};
 use url::Url;
 use uuid::Uuid;
 
+pub(crate) mod fjall;
 pub(crate) mod postgres;
 pub(crate) mod sled;
 
