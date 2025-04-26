@@ -313,7 +313,7 @@ impl AliasAccessRepo for SledRepo {
     ) -> Result<Option<time::OffsetDateTime>, RepoError> {
         let alias = alias.to_bytes();
 
-        let Some(timestamp) = b!(self.variant_access, variant_access.get(alias)) else {
+        let Some(timestamp) = b!(self.alias_access, alias_access.get(alias)) else {
             return Ok(None);
         };
 
