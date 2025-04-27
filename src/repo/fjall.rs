@@ -1,3 +1,4 @@
+use crate::{error_code::OwnedErrorCode, serde_str::Serde, stream::from_unsend_iterator};
 use fjall::{
     Config, ReadTransaction, Slice, TransactionalKeyspace, TransactionalPartitionHandle,
     WriteTransaction,
@@ -5,12 +6,13 @@ use fjall::{
 use futures_core::stream::LocalBoxStream;
 use std::{path::PathBuf, sync::Arc};
 use url::Url;
-
-use crate::stream::from_unsend_iterator;
+use uuid::Uuid;
 
 use super::{
-    notification_map::NotificationMap, Alias, AliasAccessRepo, BaseRepo, ProxyAlreadyExists,
-    ProxyRepo, RepoError,
+    metrics::{PopMetricsGuard, PushMetricsGuard, WaitMetricsGuard},
+    notification_map::NotificationMap,
+    Alias, AliasAccessRepo, BaseRepo, DeleteToken, Hash, JobId, JobResult, ProxyAlreadyExists,
+    ProxyRepo, QueueRepo, RepoError, UploadId, UploadRepo, UploadResult, VariantAccessRepo,
 };
 
 pub(crate) struct FjallRepo {
@@ -21,7 +23,14 @@ pub(crate) struct FjallRepo {
 struct FjallInner {
     proxies: BidirectionalMapping,
     alias_accesses: BidirectionalMapping,
-    notifications: NotificationMap,
+    variant_accesses: BidirectionalMapping,
+    uploads: TransactionalPartitionHandle,
+    upload_notifications: NotificationMap,
+    jobs: TransactionalPartitionHandle,
+    job_state: TransactionalPartitionHandle,
+    job_retries: TransactionalPartitionHandle,
+    unique_jobs: BidirectionalMapping,
+    job_notifications: NotificationMap,
     db: TransactionalKeyspace,
 }
 
@@ -35,6 +44,15 @@ struct BidirectionalMapping {
 pub(crate) enum FjallError {
     #[error("Error in fjall")]
     Fjall(#[from] fjall::Error),
+
+    #[error("Error parsing variant key")]
+    VariantKey(#[from] VariantKeyError),
+
+    #[error("Error encoding or decoding upload result")]
+    UploadResult(#[source] serde_json::Error),
+
+    #[error("Error encoding or decoding job data")]
+    Job(#[source] serde_json::Error),
 }
 
 #[derive(Debug)]
@@ -176,7 +194,14 @@ impl FjallRepo {
             inner: Arc::new(FjallInner {
                 proxies: BidirectionalMapping::open(&db, "proxies")?,
                 alias_accesses: BidirectionalMapping::open(&db, "alias-accesses")?,
-                notifications: NotificationMap::new(),
+                variant_accesses: BidirectionalMapping::open(&db, "variant-accesses")?,
+                uploads: db.open_partition("uploads", Default::default())?,
+                upload_notifications: NotificationMap::new(),
+                jobs: db.open_partition("jobs", Default::default())?,
+                job_state: db.open_partition("job-state", Default::default())?,
+                job_retries: db.open_partition("job-retries", Default::default())?,
+                unique_jobs: BidirectionalMapping::open(&db, "unique-jobs"),
+                job_notifications: NotificationMap::new(),
                 db,
             }),
         })
@@ -184,7 +209,7 @@ impl FjallRepo {
 
     async fn op<F, Out>(&self, function: F) -> Result<Out, RepoError>
     where
-        F: Fn(&FjallInner) -> Result<Out, FjallError> + Send + 'static,
+        F: FnOnce(&FjallInner) -> Result<Out, FjallError> + Send + 'static,
         Out: Send + 'static,
     {
         let inner = Arc::clone(&self.inner);
@@ -337,4 +362,514 @@ impl AliasAccessRepo for FjallRepo {
         })
         .await
     }
+}
+
+#[async_trait::async_trait(?Send)]
+impl VariantAccessRepo for FjallRepo {
+    #[tracing::instrument(level = "debug", skip(self))]
+    async fn set_accessed_variant(
+        &self,
+        hash: Hash,
+        variant: String,
+        accessed: time::OffsetDateTime,
+    ) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let hash = hash.to_bytes();
+            let key = Slice::from(variant_access_key(&hash, &variant));
+
+            let mut value_bytes = accessed.unix_timestamp_nanos().to_be_bytes().to_vec();
+            value_bytes.extend_from_slice(&key);
+            let value_bytes = Slice::from(value_bytes);
+
+            let mut tx = inner.db.write_tx();
+
+            inner
+                .variant_accesses
+                .overwrite(&mut tx, key, value_bytes)?;
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    async fn variant_accessed_at(
+        &self,
+        hash: Hash,
+        variant: String,
+    ) -> Result<Option<time::OffsetDateTime>, RepoError> {
+        self.op(move |inner| {
+            let hash = hash.to_bytes();
+            let key = variant_access_key(&hash, &variant);
+
+            let tx = inner.db.read_tx();
+
+            let Some(timestamp) = inner.variant_accesses.get_value(&tx, key)? else {
+                return Ok(None);
+            };
+
+            let timestamp = timestamp[0..16].try_into().expect("valid timestamp bytes");
+
+            let timestamp =
+                time::OffsetDateTime::from_unix_timestamp_nanos(i128::from_be_bytes(timestamp))
+                    .expect("valid timestamp");
+
+            Ok(Some(timestamp))
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    async fn older_variants(
+        &self,
+        timestamp: time::OffsetDateTime,
+    ) -> Result<LocalBoxStream<'static, Result<(Hash, String), RepoError>>, RepoError> {
+        let inner = Arc::clone(&self.inner);
+
+        Ok(Box::pin(from_unsend_iterator(
+            move || {
+                let time_bytes = timestamp.unix_timestamp_nanos().to_be_bytes().to_vec();
+
+                let tx = inner.db.read_tx();
+
+                tx.range(&inner.variant_accesses.inverse, ..=time_bytes)
+                    .map(|res| {
+                        let (_, bytes) = res.map_err(FjallError::from).map_err(transform_error)?;
+
+                        parse_variant_access_key(bytes)
+                            .map_err(FjallError::from)
+                            .map_err(transform_error)
+                    })
+            },
+            8,
+        )))
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    async fn remove_variant_access(&self, hash: Hash, variant: String) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let hash = hash.to_bytes();
+            let key = Slice::from(variant_access_key(&hash, &variant));
+
+            let mut tx = inner.db.write_tx();
+
+            inner.variant_accesses.remove_by_key(&mut tx, key)?;
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+}
+
+fn variant_access_key(hash: &[u8], variant: &str) -> Vec<u8> {
+    let variant = variant.as_bytes();
+
+    let hash_len: u64 = u64::try_from(hash.len()).expect("Length is reasonable");
+
+    let mut out = Vec::with_capacity(8 + hash.len() + variant.len());
+
+    let hash_length_bytes: [u8; 8] = hash_len.to_be_bytes();
+    out.extend(hash_length_bytes);
+    out.extend(hash);
+    out.extend(variant);
+    out
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum VariantKeyError {
+    #[error("Bytes too short to be VariantAccessKey")]
+    TooShort,
+
+    #[error("Prefix Length is longer than backing bytes")]
+    InvalidLength,
+
+    #[error("Invalid utf8 in Variant")]
+    Utf8,
+
+    #[error("Hash format is invalid")]
+    InvalidHash,
+}
+
+fn parse_variant_access_key(bytes: Slice) -> Result<(Hash, String), VariantKeyError> {
+    if bytes.len() < 8 {
+        return Err(VariantKeyError::TooShort);
+    }
+
+    let hash_len = u64::from_be_bytes(bytes[..8].try_into().expect("Verified length"));
+    let hash_len: usize = usize::try_from(hash_len).expect("Length is reasonable");
+
+    if (hash_len + 8) > bytes.len() {
+        return Err(VariantKeyError::InvalidLength);
+    }
+
+    let hash = Hash::from_bytes(&bytes[8..hash_len]).ok_or(VariantKeyError::InvalidHash)?;
+
+    let variant_len = bytes.len().saturating_sub(8).saturating_sub(hash_len);
+
+    if variant_len == 0 {
+        return Ok((hash, String::new()));
+    }
+
+    let variant_start = 8 + hash_len;
+
+    let variant = std::str::from_utf8(&bytes[variant_start..])
+        .map_err(|_| VariantKeyError::Utf8)?
+        .to_string();
+
+    Ok((hash, variant))
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+enum InnerUploadResult {
+    Success {
+        alias: Serde<Alias>,
+        token: Serde<DeleteToken>,
+    },
+    Failure {
+        message: String,
+        code: OwnedErrorCode,
+    },
+}
+
+impl From<UploadResult> for InnerUploadResult {
+    fn from(u: UploadResult) -> Self {
+        match u {
+            UploadResult::Success { alias, token } => InnerUploadResult::Success {
+                alias: Serde::new(alias),
+                token: Serde::new(token),
+            },
+            UploadResult::Failure { message, code } => InnerUploadResult::Failure { message, code },
+        }
+    }
+}
+
+impl From<InnerUploadResult> for UploadResult {
+    fn from(i: InnerUploadResult) -> Self {
+        match i {
+            InnerUploadResult::Success { alias, token } => UploadResult::Success {
+                alias: Serde::into_inner(alias),
+                token: Serde::into_inner(token),
+            },
+            InnerUploadResult::Failure { message, code } => UploadResult::Failure { message, code },
+        }
+    }
+}
+
+#[async_trait::async_trait(?Send)]
+impl UploadRepo for FjallRepo {
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn create_upload(&self) -> Result<UploadId, RepoError> {
+        self.op(move |inner| {
+            let upload_id = UploadId::generate();
+
+            let mut tx = inner.db.write_tx();
+
+            tx.insert(&inner.uploads, upload_id.as_bytes(), b"1");
+
+            tx.commit()?;
+
+            Ok(upload_id)
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    async fn wait(&self, upload_id: UploadId) -> Result<UploadResult, RepoError> {
+        let guard = WaitMetricsGuard::guard();
+
+        loop {
+            let mut interest = self
+                .inner
+                .upload_notifications
+                .register_interest(Arc::from(upload_id.to_string()));
+            let notified = interest.notified_timeout(std::time::Duration::from_secs(5));
+
+            let maybe_result = self
+                .op(move |inner| {
+                    let tx = inner.db.read_tx();
+                    let maybe_slice = tx.get(&inner.uploads, upload_id.as_bytes())?;
+
+                    if let Some(slice) = maybe_slice {
+                        let result = serde_json::from_slice::<InnerUploadResult>(&slice)
+                            .map_err(FjallError::UploadResult)?;
+
+                        Ok(Some(result))
+                    } else {
+                        Ok(None)
+                    }
+                })
+                .await?;
+
+            if let Some(result) = maybe_result {
+                guard.disarm();
+                return Ok(result.into());
+            }
+
+            match notified.await {
+                Ok(()) => tracing::debug!("notified"),
+                Err(_) => tracing::trace!("timed out"),
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn claim(&self, upload_id: UploadId) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            tx.remove(&inner.uploads, upload_id.as_bytes());
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self, result))]
+    async fn complete_upload(
+        &self,
+        upload_id: UploadId,
+        result: UploadResult,
+    ) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let result: InnerUploadResult = result.into();
+            let result = serde_json::to_vec(&result).map_err(FjallError::UploadResult)?;
+
+            let mut tx = inner.db.write_tx();
+
+            tx.insert(&inner.uploads, upload_id.as_bytes(), result);
+
+            tx.commit()?;
+
+            inner.upload_notifications.notify(&upload_id.to_string());
+
+            Ok(())
+        })
+        .await
+    }
+}
+
+enum JobState {
+    Pending,
+    Running([u8; 24]),
+}
+
+impl JobState {
+    const fn pending() -> Self {
+        Self::Pending
+    }
+
+    fn running(worker_id: Uuid) -> Self {
+        let first_eight = time::OffsetDateTime::now_utc()
+            .unix_timestamp()
+            .to_be_bytes();
+
+        let next_sixteen = worker_id.into_bytes();
+
+        let mut bytes = [0u8; 24];
+
+        bytes[0..8]
+            .iter_mut()
+            .zip(&first_eight)
+            .for_each(|(dest, src)| *dest = *src);
+
+        bytes[8..24]
+            .iter_mut()
+            .zip(&next_sixteen)
+            .for_each(|(dest, src)| *dest = *src);
+
+        Self::Running(bytes)
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Pending => b"pend",
+            Self::Running(ref bytes) => bytes,
+        }
+    }
+}
+
+fn job_key(queue: &'static str, job_id: JobId) -> Arc<[u8]> {
+    let mut key = queue.as_bytes().to_vec();
+    key.extend(job_id.as_bytes());
+
+    Arc::from(key)
+}
+
+/*
+fn try_into_arc_str(ivec: Slice) -> Result<Arc<str>, FjallError> {
+    std::str::from_utf8(&ivec[..])
+        .map_err(FjallError::Utf8)
+        .map(String::from)
+        .map(Arc::from)
+}
+*/
+
+#[async_trait::async_trait(?Send)]
+impl QueueRepo for FjallRepo {
+    async fn queue_length(&self) -> Result<u64, RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let length = tx.len(&inner.jobs)?;
+
+            Ok(length as _)
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    async fn push(
+        &self,
+        queue_name: &'static str,
+        job: serde_json::Value,
+        unique_key: Option<&'static str>,
+    ) -> Result<Option<JobId>, RepoError> {
+        let metrics_guard = PushMetricsGuard::guard(queue_name);
+
+        let job_id = self
+            .op(move |inner| {
+                let id = JobId::gen();
+                let key = job_key(queue_name, id);
+                let job = serde_json::to_vec(&job).map_err(FjallError::Job)?;
+
+                let mut tx = inner.db.write_tx();
+
+                if let Some(unique_key) = unique_key {
+                    match inner
+                        .unique_jobs
+                        .insert_unique(&mut tx, unique_key, key.clone())?
+                    {
+                        Ok(()) => {}
+                        Err(MappingAlreadyExists) => return Ok(None),
+                    }
+                }
+
+                tx.insert(&inner.jobs, key, job);
+
+                tx.commit()?;
+
+                inner.job_notifications.notify(queue_name);
+
+                Ok(Some(id))
+            })
+            .await?;
+
+        metrics_guard.disarm();
+
+        Ok(job_id)
+    }
+
+    #[tracing::instrument(skip_all, fields(job_id))]
+    async fn pop(
+        &self,
+        queue_name: &'static str,
+        worker_id: Uuid,
+    ) -> Result<(JobId, serde_json::Value), RepoError> {
+        let metrics_guard = PopMetricsGuard::guard(queue_name);
+
+        let now = time::OffsetDateTime::now_utc();
+
+        todo!()
+    }
+
+    #[tracing::instrument(skip(self, worker_id))]
+    async fn heartbeat(
+        &self,
+        queue_name: &'static str,
+        worker_id: Uuid,
+        job_id: JobId,
+    ) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let key = job_key(queue_name, job_id);
+
+            let mut tx = inner.db.write_tx();
+
+            tx.update_fetch(&inner.job_state, key, move |old_value| {
+                let new_state = JobState::running(worker_id);
+
+                if old_value.is_some() {
+                    Some(Slice::from(new_state.as_bytes()))
+                } else {
+                    None
+                }
+            })?;
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip(self, _worker_id))]
+    async fn complete_job(
+        &self,
+        queue_name: &'static str,
+        _worker_id: Uuid,
+        job_id: JobId,
+        job_status: JobResult,
+    ) -> Result<(), RepoError> {
+        let retried = self
+            .op(move |inner| {
+                let retry = matches!(job_status, JobResult::Failure);
+
+                let key = job_key(queue_name, job_id);
+
+                let mut tx = inner.db.write_tx();
+
+                let retry_count = tx
+                    .get(&inner.job_retries, &key)?
+                    .and_then(|slice| slice[0..8].try_into().ok())
+                    .map(u64::from_be_bytes)
+                    .unwrap_or(5_u64)
+                    .saturating_sub(1);
+
+                if retry_count > 0 && retry {
+                    tx.insert(&inner.job_retries, &key[..], retry_count.to_be_bytes());
+                    tx.commit()?;
+
+                    Ok(true)
+                } else {
+                    tx.remove(&inner.jobs, &key[..]);
+                    tx.remove(&inner.job_state, &key[..]);
+                    tx.remove(&inner.job_retries, &key[..]);
+                    inner.unique_jobs.remove_by_value(&mut tx, &key[..]);
+
+                    tx.commit()?;
+
+                    Ok(false)
+                }
+            })
+            .await?;
+
+        match job_status {
+            JobResult::Success => tracing::debug!("completed {job_id:?}"),
+            JobResult::Failure if retried => {
+                tracing::info!("{job_id:?} failed, marked for retry")
+            }
+            JobResult::Failure => tracing::warn!("{job_id:?} failed permantently"),
+            JobResult::Aborted => tracing::warn!("{job_id:?} dead"),
+        }
+
+        Ok(())
+    }
+}
+
+fn variant_key(hash: &[u8], variant: &str) -> Vec<u8> {
+    let mut bytes = hash.to_vec();
+    bytes.push(b'/');
+    bytes.extend_from_slice(variant.as_bytes());
+    bytes
+}
+
+fn variant_from_key(hash: &[u8], key: &[u8]) -> Option<String> {
+    let prefix_len = hash.len() + 1;
+    let variant_bytes = key.get(prefix_len..)?.to_vec();
+    String::from_utf8(variant_bytes).ok()
 }
