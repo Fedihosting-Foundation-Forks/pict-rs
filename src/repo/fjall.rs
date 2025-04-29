@@ -1,18 +1,22 @@
-use crate::{error_code::OwnedErrorCode, serde_str::Serde, stream::from_unsend_iterator};
+use crate::{
+    error_code::OwnedErrorCode, future::WithPollTimer, serde_str::Serde,
+    stream::from_unsend_iterator,
+};
 use fjall::{
     Config, ReadTransaction, Slice, TransactionalKeyspace, TransactionalPartitionHandle,
     WriteTransaction,
 };
 use futures_core::stream::LocalBoxStream;
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 use url::Url;
 use uuid::Uuid;
 
 use super::{
     metrics::{PopMetricsGuard, PushMetricsGuard, WaitMetricsGuard},
     notification_map::NotificationMap,
-    Alias, AliasAccessRepo, BaseRepo, DeleteToken, Hash, JobId, JobResult, ProxyAlreadyExists,
-    ProxyRepo, QueueRepo, RepoError, UploadId, UploadRepo, UploadResult, VariantAccessRepo,
+    Alias, AliasAccessRepo, BaseRepo, DeleteToken, Details, DetailsRepo, Hash, JobId, JobResult,
+    ProxyAlreadyExists, ProxyRepo, QueueRepo, RepoError, SettingsRepo, UploadId, UploadRepo,
+    UploadResult, VariantAccessRepo,
 };
 
 pub(crate) struct FjallRepo {
@@ -31,6 +35,8 @@ struct FjallInner {
     job_retries: TransactionalPartitionHandle,
     unique_jobs: BidirectionalMapping,
     job_notifications: NotificationMap,
+    settings: TransactionalPartitionHandle,
+    details: TransactionalPartitionHandle,
     db: TransactionalKeyspace,
 }
 
@@ -53,6 +59,9 @@ pub(crate) enum FjallError {
 
     #[error("Error encoding or decoding job data")]
     Job(#[source] serde_json::Error),
+
+    #[error("Error encoding or decoding details data")]
+    Details(#[source] serde_json::Error),
 }
 
 #[derive(Debug)]
@@ -200,8 +209,10 @@ impl FjallRepo {
                 jobs: db.open_partition("jobs", Default::default())?,
                 job_state: db.open_partition("job-state", Default::default())?,
                 job_retries: db.open_partition("job-retries", Default::default())?,
-                unique_jobs: BidirectionalMapping::open(&db, "unique-jobs"),
+                unique_jobs: BidirectionalMapping::open(&db, "unique-jobs")?,
                 job_notifications: NotificationMap::new(),
+                settings: db.open_partition("settings", Default::default())?,
+                details: db.open_partition("details", Default::default())?,
                 db,
             }),
         })
@@ -582,11 +593,13 @@ impl UploadRepo for FjallRepo {
         let guard = WaitMetricsGuard::guard();
 
         loop {
+            tracing::trace!("wait: looping");
+
             let mut interest = self
                 .inner
                 .upload_notifications
                 .register_interest(Arc::from(upload_id.to_string()));
-            let notified = interest.notified_timeout(std::time::Duration::from_secs(5));
+            let notified = interest.notified_timeout(Duration::from_secs(5));
 
             let maybe_result = self
                 .op(move |inner| {
@@ -610,8 +623,8 @@ impl UploadRepo for FjallRepo {
             }
 
             match notified.await {
-                Ok(()) => tracing::debug!("notified"),
-                Err(_) => tracing::trace!("timed out"),
+                Ok(()) => tracing::debug!("Notified"),
+                Err(_) => tracing::trace!("Timed out"),
             }
         }
     }
@@ -686,11 +699,44 @@ impl JobState {
         Self::Running(bytes)
     }
 
-    fn as_bytes(&self) -> &[u8] {
+    const fn as_bytes(&self) -> &[u8] {
         match self {
             Self::Pending => b"pend",
             Self::Running(ref bytes) => bytes,
         }
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes == b"pend" {
+            Some(JobState::Pending)
+        } else {
+            let bytes = bytes.try_into().ok()?;
+
+            Some(JobState::Running(bytes))
+        }
+    }
+
+    const fn is_pending(&self) -> bool {
+        matches!(self, Self::Pending)
+    }
+
+    fn timestamp(&self) -> Option<time::OffsetDateTime> {
+        match self {
+            Self::Pending => None,
+            Self::Running(ref bytes) => {
+                let unix_timestamp =
+                    i64::from_be_bytes(bytes[0..8].try_into().expect("Verified length"));
+
+                let timestamp = time::OffsetDateTime::from_unix_timestamp(unix_timestamp)
+                    .expect("Valid Timestamp");
+
+                Some(timestamp)
+            }
+        }
+    }
+
+    fn is_older_than(&self, duration: time::Duration, now: time::OffsetDateTime) -> bool {
+        matches!(self.timestamp(), Some(timestamp) if timestamp.saturating_add(duration) < now)
     }
 }
 
@@ -750,7 +796,8 @@ impl QueueRepo for FjallRepo {
                     }
                 }
 
-                tx.insert(&inner.jobs, key, job);
+                tx.insert(&inner.jobs, Arc::clone(&key), job);
+                tx.insert(&inner.job_state, key, JobState::pending().as_bytes());
 
                 tx.commit()?;
 
@@ -773,9 +820,86 @@ impl QueueRepo for FjallRepo {
     ) -> Result<(JobId, serde_json::Value), RepoError> {
         let metrics_guard = PopMetricsGuard::guard(queue_name);
 
-        let now = time::OffsetDateTime::now_utc();
+        loop {
+            tracing::trace!("pop: looping");
 
-        todo!()
+            let mut interest = self
+                .inner
+                .job_notifications
+                .register_interest(Arc::from(queue_name));
+
+            let opt = self
+                .op(move |inner| {
+                    let now = time::OffsetDateTime::now_utc();
+
+                    let read_tx = inner.db.read_tx();
+
+                    for res in read_tx.prefix(&inner.job_state, queue_name) {
+                        let (job_key, previous_state) = res?;
+
+                        if !JobState::from_bytes(&previous_state).is_some_and(|state| {
+                            state.is_pending()
+                                || state.is_older_than(time::Duration::seconds(30), now)
+                        }) {
+                            continue;
+                        }
+
+                        let new_state = JobState::running(worker_id);
+                        let new_state_bytes = Slice::from(new_state.as_bytes());
+
+                        let mut tx = inner.db.write_tx();
+
+                        let updated_state =
+                            tx.update_fetch(&inner.job_state, job_key.clone(), |state| {
+                                if state == Some(&previous_state) {
+                                    Some(new_state_bytes.clone())
+                                } else {
+                                    state.cloned()
+                                }
+                            })?;
+
+                        tx.commit()?;
+
+                        if updated_state.is_some_and(|s| s == new_state_bytes) {
+                            let job_value: Option<serde_json::Value> = read_tx
+                                .get(&inner.jobs, job_key.clone())?
+                                .map(|slice| serde_json::from_slice(&slice[..]))
+                                .transpose()
+                                .map_err(FjallError::Job)?;
+
+                            let id_bytes = &job_key[queue_name.len()..];
+
+                            let id_bytes: [u8; 16] = id_bytes.try_into().expect("Key length");
+
+                            let job_id = JobId::from_bytes(id_bytes);
+
+                            return Ok(job_value.map(|value| (job_id, value)));
+                        }
+
+                        tracing::debug!("contested");
+                    }
+
+                    Ok(None)
+                })
+                .await?;
+
+            if let Some((job_id, job_json)) = opt {
+                tracing::Span::current().record("job_id", format!("{}", job_id.0));
+
+                metrics_guard.disarm();
+                tracing::debug!("{job_json}");
+                return Ok((job_id, job_json));
+            }
+
+            match interest
+                .notified_timeout(Duration::from_secs(30))
+                .with_poll_timer("fjall-pop-notify")
+                .await
+            {
+                Ok(()) => tracing::debug!("Notified"),
+                Err(_) => tracing::trace!("Timed out"),
+            }
+        }
     }
 
     #[tracing::instrument(skip(self, worker_id))]
@@ -839,7 +963,7 @@ impl QueueRepo for FjallRepo {
                     tx.remove(&inner.jobs, &key[..]);
                     tx.remove(&inner.job_state, &key[..]);
                     tx.remove(&inner.job_retries, &key[..]);
-                    inner.unique_jobs.remove_by_value(&mut tx, &key[..]);
+                    inner.unique_jobs.remove_by_value(&mut tx, &key[..])?;
 
                     tx.commit()?;
 
@@ -858,6 +982,93 @@ impl QueueRepo for FjallRepo {
         }
 
         Ok(())
+    }
+}
+
+#[async_trait::async_trait(?Send)]
+impl SettingsRepo for FjallRepo {
+    #[tracing::instrument(level = "trace", skip(self, value))]
+    async fn set(&self, key: &'static str, value: Arc<[u8]>) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            tx.insert(&inner.settings, key, value);
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn get(&self, key: &'static str) -> Result<Option<Arc<[u8]>>, RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let opt = tx.get(&inner.settings, key)?;
+
+            Ok(opt.map(|slice| Arc::from(slice.to_vec())))
+        })
+        .await
+    }
+}
+
+#[async_trait::async_trait(?Send)]
+impl DetailsRepo for FjallRepo {
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn relate_details(
+        &self,
+        identifier: &Arc<str>,
+        details: &Details,
+    ) -> Result<(), RepoError> {
+        let key = identifier.clone();
+        let details = serde_json::to_vec(&details.inner)
+            .map_err(FjallError::Details)
+            .map_err(transform_error)?;
+
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            tx.insert(&inner.details, key, details);
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn details(&self, identifier: &Arc<str>) -> Result<Option<Details>, RepoError> {
+        let key = identifier.clone();
+
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let opt = tx.get(&inner.details, key.as_bytes())?;
+
+            opt.map(|slice| serde_json::from_slice(&slice).map(|inner| Details { inner }))
+                .transpose()
+                .map_err(FjallError::Details)
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn cleanup_details(&self, identifier: &Arc<str>) -> Result<(), RepoError> {
+        let key = identifier.clone();
+
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            tx.remove(&inner.details, key);
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
     }
 }
 
