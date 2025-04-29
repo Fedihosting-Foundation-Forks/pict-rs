@@ -944,7 +944,7 @@ impl QueueRepo for SledRepo {
 
 #[async_trait::async_trait(?Send)]
 impl SettingsRepo for SledRepo {
-    #[tracing::instrument(level = "trace", skip(value))]
+    #[tracing::instrument(level = "trace", skip(self, value))]
     async fn set(&self, key: &'static str, value: Arc<[u8]>) -> Result<(), RepoError> {
         b!(self.settings, settings.insert(key, &value[..]));
 
