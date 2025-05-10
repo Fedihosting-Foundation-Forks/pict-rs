@@ -2,6 +2,7 @@ use crate::{
     error_code::OwnedErrorCode, future::WithPollTimer, serde_str::Serde,
     stream::from_unsend_iterator,
 };
+use dashmap::DashMap;
 use fjall::{
     Config, ReadTransaction, Slice, TransactionalKeyspace, TransactionalPartitionHandle,
     WriteTransaction,
@@ -14,9 +15,11 @@ use uuid::Uuid;
 use super::{
     metrics::{PopMetricsGuard, PushMetricsGuard, WaitMetricsGuard},
     notification_map::NotificationMap,
-    Alias, AliasAccessRepo, BaseRepo, DeleteToken, Details, DetailsRepo, Hash, JobId, JobResult,
-    ProxyAlreadyExists, ProxyRepo, QueueRepo, RepoError, SettingsRepo, UploadId, UploadRepo,
-    UploadResult, VariantAccessRepo,
+    Alias, AliasAccessRepo, AliasAlreadyExists, AliasRepo, BaseRepo, DeleteToken, Details,
+    DetailsRepo, Hash, HashAlreadyExists, HashPage, HashRepo, JobId, JobResult, NotificationEntry,
+    OrderedHash, ProxyAlreadyExists, ProxyRepo, QueueRepo, RepoError, SettingsRepo,
+    StoreMigrationRepo, UploadId, UploadRepo, UploadResult, VariantAccessRepo,
+    VariantAlreadyExists, VariantRepo,
 };
 
 pub(crate) struct FjallRepo {
@@ -37,6 +40,16 @@ struct FjallInner {
     job_notifications: NotificationMap,
     settings: TransactionalPartitionHandle,
     details: TransactionalPartitionHandle,
+    migrated_identifiers: TransactionalPartitionHandle,
+    hashes: BidirectionalMapping,
+    hash_identifiers: TransactionalPartitionHandle,
+    hash_blurhashes: TransactionalPartitionHandle,
+    hash_motion_identifiers: TransactionalPartitionHandle,
+    variant_notifications: NotificationMap,
+    variant_process_map: DashMap<(Hash, String), time::OffsetDateTime>,
+    hash_variant_identifiers: TransactionalPartitionHandle,
+    alias_hashes: BidirectionalMapping,
+    alias_delete_tokens: TransactionalPartitionHandle,
     db: TransactionalKeyspace,
 }
 
@@ -62,6 +75,9 @@ pub(crate) enum FjallError {
 
     #[error("Error encoding or decoding details data")]
     Details(#[source] serde_json::Error),
+
+    #[error("Error decoding utf8 string")]
+    Utf8(#[source] std::str::Utf8Error),
 }
 
 #[derive(Debug)]
@@ -186,6 +202,8 @@ fn transform_error(_e: FjallError) -> RepoError {
     todo!()
 }
 
+type SliceBounds = (std::ops::Bound<Slice>, std::ops::Bound<Slice>);
+
 impl FjallRepo {
     #[tracing::instrument]
     pub(crate) fn build(mut path: PathBuf, cache_capacity: u64) -> color_eyre::Result<Self> {
@@ -213,6 +231,20 @@ impl FjallRepo {
                 job_notifications: NotificationMap::new(),
                 settings: db.open_partition("settings", Default::default())?,
                 details: db.open_partition("details", Default::default())?,
+                migrated_identifiers: db
+                    .open_partition("migrated-identifiers", Default::default())?,
+                hashes: BidirectionalMapping::open(&db, "hashes")?,
+                hash_identifiers: db.open_partition("hash-identifiers", Default::default())?,
+                hash_blurhashes: db.open_partition("hash-blurhashes", Default::default())?,
+                hash_motion_identifiers: db
+                    .open_partition("hash-motion-identifiers", Default::default())?,
+                variant_notifications: NotificationMap::new(),
+                variant_process_map: DashMap::new(),
+                hash_variant_identifiers: db
+                    .open_partition("hash-variant-identifiers", Default::default())?,
+                alias_hashes: BidirectionalMapping::open(&db, "alias-hashes")?,
+                alias_delete_tokens: db
+                    .open_partition("alias-delete-tokens", Default::default())?,
                 db,
             }),
         })
@@ -229,6 +261,60 @@ impl FjallRepo {
             .await
             .map_err(|_| RepoError::Canceled)?
             .map_err(transform_error)
+    }
+
+    async fn bounded_hashes(
+        &self,
+        page_range: SliceBounds,
+        prev_range: Option<SliceBounds>,
+        limit: usize,
+    ) -> Result<HashPage, RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let page_iter = tx.range(&inner.hashes.inverse, page_range);
+
+            let page_iter = page_iter
+                .rev()
+                .map(|res| res.map(|(k, _)| k))
+                .filter_map(|res| res.map(parse_ordered_hash).transpose())
+                .take(limit + 1);
+
+            let prev = prev_range
+                .and_then(|prev_range| {
+                    tx.range(&inner.hashes.inverse, prev_range)
+                        .map(|res| res.map(|(k, _)| k))
+                        .filter_map(|res| res.map(parse_ordered_hash).transpose())
+                        .take(limit + 1)
+                        .last()
+                })
+                .transpose()?;
+
+            let mut hashes = page_iter.collect::<Result<Vec<_>, _>>()?;
+
+            let next = if hashes.len() > limit {
+                hashes.pop()
+            } else {
+                None
+            };
+
+            let prev = if prev.as_ref() == hashes.first() {
+                None
+            } else {
+                prev
+            };
+
+            Ok(HashPage {
+                limit,
+                prev: prev.map(|OrderedHash { hash, .. }| hash),
+                next: next.map(|OrderedHash { hash, .. }| hash),
+                hashes: hashes
+                    .into_iter()
+                    .map(|OrderedHash { hash, .. }| hash)
+                    .collect(),
+            })
+        })
+        .await
     }
 }
 
@@ -747,15 +833,6 @@ fn job_key(queue: &'static str, job_id: JobId) -> Arc<[u8]> {
     Arc::from(key)
 }
 
-/*
-fn try_into_arc_str(ivec: Slice) -> Result<Arc<str>, FjallError> {
-    std::str::from_utf8(&ivec[..])
-        .map_err(FjallError::Utf8)
-        .map(String::from)
-        .map(Arc::from)
-}
-*/
-
 #[async_trait::async_trait(?Send)]
 impl QueueRepo for FjallRepo {
     async fn queue_length(&self) -> Result<u64, RepoError> {
@@ -1072,15 +1149,632 @@ impl DetailsRepo for FjallRepo {
     }
 }
 
-fn variant_key(hash: &[u8], variant: &str) -> Vec<u8> {
+#[async_trait::async_trait(?Send)]
+impl StoreMigrationRepo for FjallRepo {
+    async fn is_continuing_migration(&self) -> Result<bool, RepoError> {
+        self.op(|inner| {
+            let tx = inner.db.read_tx();
+
+            let empty = tx.is_empty(&inner.migrated_identifiers)?;
+
+            Ok(!empty)
+        })
+        .await
+    }
+
+    async fn mark_migrated(
+        &self,
+        old_identifier: &Arc<str>,
+        new_identifier: &Arc<str>,
+    ) -> Result<(), RepoError> {
+        let key = new_identifier.clone();
+        let value = old_identifier.clone();
+
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            tx.insert(&inner.migrated_identifiers, key, value);
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    async fn is_migrated(&self, identifier: &Arc<str>) -> Result<bool, RepoError> {
+        let key = identifier.clone();
+
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let contains = tx.contains_key(&inner.migrated_identifiers, key.as_bytes())?;
+
+            Ok(contains)
+        })
+        .await
+    }
+
+    async fn clear(&self) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let mut maybe_write_tx = None;
+            let mut count = 0;
+
+            for res in tx.keys(&inner.migrated_identifiers) {
+                let key = res?;
+
+                let write_tx = maybe_write_tx.get_or_insert_with(move || inner.db.write_tx());
+
+                write_tx.remove(&inner.migrated_identifiers, key);
+
+                count += 1;
+
+                if count == 1000 {
+                    count = 0;
+                    if let Some(write_tx) = maybe_write_tx.take() {
+                        write_tx.commit()?;
+                    }
+                }
+            }
+
+            Ok(())
+        })
+        .await
+    }
+}
+
+fn parse_ordered_hash(key: Slice) -> Option<OrderedHash> {
+    if key.len() < 16 {
+        return None;
+    }
+
+    let timestamp_bytes: [u8; 16] = key[0..16].try_into().ok()?;
+    let timestamp_i128 = i128::from_be_bytes(timestamp_bytes);
+    let timestamp = time::OffsetDateTime::from_unix_timestamp_nanos(timestamp_i128).ok()?;
+
+    let hash = Hash::from_bytes(&key[16..])?;
+
+    Some(OrderedHash { timestamp, hash })
+}
+
+fn serialize_ordered_hash(ordered_hash: &OrderedHash) -> Slice {
+    let mut bytes: Vec<u8> = ordered_hash
+        .timestamp
+        .unix_timestamp_nanos()
+        .to_be_bytes()
+        .into();
+
+    bytes.extend(ordered_hash.hash.to_bytes());
+
+    Slice::from(bytes)
+}
+
+fn try_into_arc_str(slice: Slice) -> Result<Arc<str>, FjallError> {
+    std::str::from_utf8(&slice[..])
+        .map_err(FjallError::Utf8)
+        .map(String::from)
+        .map(Arc::from)
+}
+
+#[async_trait::async_trait(?Send)]
+impl HashRepo for FjallRepo {
+    async fn size(&self) -> Result<u64, RepoError> {
+        self.op(|inner| {
+            let tx = inner.db.read_tx();
+
+            let len = tx.len(&inner.hashes.forward)?;
+
+            Ok(len as _)
+        })
+        .await
+    }
+
+    async fn bound(&self, hash: Hash) -> Result<Option<OrderedHash>, RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let opt = inner.hashes.get_value(&tx, hash.to_fjall_slice())?;
+
+            Ok(opt.and_then(parse_ordered_hash))
+        })
+        .await
+    }
+
+    async fn hashes_ordered(
+        &self,
+        bound: Option<OrderedHash>,
+        limit: usize,
+    ) -> Result<HashPage, RepoError> {
+        use std::ops::Bound;
+
+        let (page_range, prev_range) = match &bound {
+            Some(ordered_hash) => {
+                let ordered_hash_bytes = serialize_ordered_hash(ordered_hash);
+                (
+                    (
+                        Bound::Unbounded,
+                        Bound::Included(ordered_hash_bytes.clone()),
+                    ),
+                    Some((Bound::Included(ordered_hash_bytes), Bound::Unbounded)),
+                )
+            }
+            None => ((Bound::Unbounded, Bound::Unbounded), None),
+        };
+
+        self.bounded_hashes(page_range, prev_range, limit).await
+    }
+
+    async fn hash_page_by_date(
+        &self,
+        date: time::OffsetDateTime,
+        limit: usize,
+    ) -> Result<HashPage, RepoError> {
+        use std::ops::Bound;
+
+        let date_nanos = date.unix_timestamp_nanos().to_be_bytes();
+
+        let page_range = (Bound::Unbounded, Bound::Included(Slice::from(date_nanos)));
+        let prev_range = Some((Bound::Included(Slice::from(date_nanos)), Bound::Unbounded));
+
+        self.bounded_hashes(page_range, prev_range, limit).await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn create_hash_with_timestamp(
+        &self,
+        hash: Hash,
+        identifier: &Arc<str>,
+        timestamp: time::OffsetDateTime,
+    ) -> Result<Result<(), HashAlreadyExists>, RepoError> {
+        let identifier: fjall::Slice = identifier.as_bytes().to_vec().into();
+
+        let created_key = serialize_ordered_hash(&OrderedHash {
+            timestamp,
+            hash: hash.clone(),
+        });
+
+        let hash = hash.to_fjall_slice();
+
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            if let Err(MappingAlreadyExists) =
+                inner
+                    .hashes
+                    .insert_unique(&mut tx, hash.clone(), created_key)?
+            {
+                tx.rollback();
+
+                return Ok(Err(HashAlreadyExists));
+            }
+
+            tx.insert(&inner.hash_identifiers, hash, identifier);
+
+            tx.commit()?;
+
+            Ok(Ok(()))
+        })
+        .await
+    }
+
+    async fn update_identifier(&self, hash: Hash, identifier: &Arc<str>) -> Result<(), RepoError> {
+        let identifier = identifier.clone();
+
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            tx.insert(&inner.hash_identifiers, hash.to_fjall_slice(), identifier);
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn identifier(&self, hash: Hash) -> Result<Option<Arc<str>>, RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let opt = tx.get(&inner.hash_identifiers, hash.to_fjall_slice())?;
+
+            Ok(opt.map(try_into_arc_str).transpose()?)
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn relate_blurhash(&self, hash: Hash, blurhash: Arc<str>) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            tx.insert(&inner.hash_blurhashes, hash.to_fjall_slice(), blurhash);
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn blurhash(&self, hash: Hash) -> Result<Option<Arc<str>>, RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let opt = tx.get(&inner.hash_blurhashes, hash.to_fjall_slice())?;
+
+            opt.map(try_into_arc_str).transpose()
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn relate_motion_identifier(
+        &self,
+        hash: Hash,
+        identifier: &Arc<str>,
+    ) -> Result<(), RepoError> {
+        let bytes = identifier.clone();
+
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            tx.insert(&inner.hash_motion_identifiers, hash.to_fjall_slice(), bytes);
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn motion_identifier(&self, hash: Hash) -> Result<Option<Arc<str>>, RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let opt = tx.get(&inner.hash_motion_identifiers, hash.to_fjall_slice())?;
+
+            opt.map(try_into_arc_str).transpose()
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    async fn cleanup_hash(&self, hash: Hash) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            let hash = hash.to_fjall_slice();
+
+            let variant_keys = tx
+                .prefix(&inner.hash_variant_identifiers, hash.clone())
+                .filter_map(Result::ok)
+                .map(|(k, _)| k)
+                .collect::<Vec<_>>();
+
+            inner.hashes.remove_by_key(&mut tx, hash.clone())?;
+            tx.remove(&inner.hash_identifiers, hash.clone());
+            tx.remove(&inner.hash_motion_identifiers, hash.clone());
+            tx.remove(&inner.hash_blurhashes, hash);
+
+            for key in variant_keys {
+                tx.remove(&inner.hash_variant_identifiers, key);
+            }
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+}
+
+fn variant_key(hash: &[u8], variant: &str) -> Slice {
     let mut bytes = hash.to_vec();
     bytes.push(b'/');
     bytes.extend_from_slice(variant.as_bytes());
-    bytes
+    Slice::from(bytes)
+}
+
+fn variant_notification_key(hash: &Hash, variant: &str) -> Arc<str> {
+    Arc::from(format!("{}{variant}", hash.to_base64()))
 }
 
 fn variant_from_key(hash: &[u8], key: &[u8]) -> Option<String> {
     let prefix_len = hash.len() + 1;
     let variant_bytes = key.get(prefix_len..)?.to_vec();
     String::from_utf8(variant_bytes).ok()
+}
+
+#[async_trait::async_trait(?Send)]
+impl VariantRepo for FjallRepo {
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn claim_variant_processing_rights(
+        &self,
+        hash: Hash,
+        variant: String,
+    ) -> Result<Result<(), NotificationEntry>, RepoError> {
+        let key = (hash.clone(), variant.clone());
+        let now = time::OffsetDateTime::now_utc();
+        let entry = self
+            .inner
+            .variant_notifications
+            .register_interest(variant_notification_key(&hash, &variant));
+
+        match self.inner.variant_process_map.entry(key.clone()) {
+            dashmap::mapref::entry::Entry::Occupied(mut occupied_entry) => {
+                if occupied_entry
+                    .get()
+                    .saturating_add(time::Duration::minutes(2))
+                    > now
+                {
+                    return Ok(Err(entry));
+                }
+
+                occupied_entry.insert(now);
+            }
+            dashmap::mapref::entry::Entry::Vacant(vacant_entry) => {
+                vacant_entry.insert(now);
+            }
+        }
+
+        if self.variant_identifier(hash, variant).await?.is_some() {
+            self.inner.variant_process_map.remove(&key);
+            return Ok(Err(entry));
+        }
+
+        Ok(Ok(()))
+    }
+
+    async fn variant_waiter(
+        &self,
+        hash: Hash,
+        variant: String,
+    ) -> Result<NotificationEntry, RepoError> {
+        let entry = self
+            .inner
+            .variant_notifications
+            .register_interest(variant_notification_key(&hash, &variant));
+
+        Ok(entry)
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn variant_heartbeat(&self, hash: Hash, variant: String) -> Result<(), RepoError> {
+        let key = (hash, variant);
+        let now = time::OffsetDateTime::now_utc();
+
+        if let dashmap::mapref::entry::Entry::Occupied(mut occupied_entry) =
+            self.inner.variant_process_map.entry(key)
+        {
+            occupied_entry.insert(now);
+        }
+
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn notify_variant(&self, hash: Hash, variant: String) -> Result<(), RepoError> {
+        let key = (hash.clone(), variant.clone());
+        self.inner.variant_process_map.remove(&key);
+
+        let key = variant_notification_key(&hash, &variant);
+        self.inner.variant_notifications.notify(&key);
+
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn relate_variant_identifier(
+        &self,
+        hash: Hash,
+        variant: String,
+        identifier: &Arc<str>,
+    ) -> Result<Result<(), VariantAlreadyExists>, RepoError> {
+        let hash = hash.to_bytes();
+
+        let key = variant_key(&hash, &variant);
+        let value = identifier.clone();
+
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            if tx.contains_key(&inner.hash_variant_identifiers, key.clone())? {
+                tx.rollback();
+                return Ok(Err(VariantAlreadyExists));
+            }
+
+            tx.insert(&inner.hash_variant_identifiers, key, value);
+
+            tx.commit()?;
+
+            Ok(Ok(()))
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn variant_identifier(
+        &self,
+        hash: Hash,
+        variant: String,
+    ) -> Result<Option<Arc<str>>, RepoError> {
+        let hash = hash.to_bytes();
+
+        let key = variant_key(&hash, &variant);
+
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let opt = tx.get(&inner.hash_variant_identifiers, key)?;
+
+            opt.map(try_into_arc_str).transpose()
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    async fn variants(&self, hash: Hash) -> Result<Vec<(String, Arc<str>)>, RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let hash = hash.to_fjall_slice();
+
+            let v = tx
+                .prefix(&inner.hash_variant_identifiers, hash.clone())
+                .filter_map(Result::ok)
+                .filter_map(|(key, slice)| {
+                    let identifier = try_into_arc_str(slice).ok();
+
+                    let variant = variant_from_key(&hash, &key);
+
+                    if variant.is_none() {
+                        tracing::warn!("Skipping a variant: {}", String::from_utf8_lossy(&key));
+                    }
+
+                    Some((variant?, identifier?))
+                })
+                .collect::<Vec<_>>();
+
+            Ok(v)
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn remove_variant(&self, hash: Hash, variant: String) -> Result<(), RepoError> {
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            tx.remove(
+                &inner.hash_variant_identifiers,
+                variant_key(&hash.to_bytes(), &variant),
+            );
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+}
+
+fn hash_alias_key(hash: &Slice, alias: &Slice) -> Slice {
+    let mut v = hash.to_vec();
+    v.extend_from_slice(alias);
+    Slice::from(v)
+}
+
+#[async_trait::async_trait(?Send)]
+impl AliasRepo for FjallRepo {
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn create_alias(
+        &self,
+        alias: &Alias,
+        delete_token: &DeleteToken,
+        hash: Hash,
+    ) -> Result<Result<(), AliasAlreadyExists>, RepoError> {
+        let hash = hash.to_fjall_slice();
+        let alias: Slice = alias.to_bytes().into();
+        let delete_token: Slice = delete_token.to_bytes().into();
+
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            if let Err(MappingAlreadyExists) =
+                inner
+                    .alias_hashes
+                    .insert_unique(&mut tx, alias.clone(), hash)?
+            {
+                tx.rollback();
+                return Ok(Err(AliasAlreadyExists));
+            }
+
+            tx.insert(&inner.alias_delete_tokens, alias, delete_token);
+
+            tx.commit()?;
+
+            Ok(Ok(()))
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn delete_token(&self, alias: &Alias) -> Result<Option<DeleteToken>, RepoError> {
+        let key = alias.to_bytes();
+
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let Some(slice) = tx.get(&inner.alias_delete_tokens, key)? else {
+                return Ok(None);
+            };
+
+            let Some(token) = DeleteToken::from_slice(&slice) else {
+                return Ok(None);
+            };
+
+            Ok(Some(token))
+        })
+        .await
+    }
+
+    #[tracing::instrument(level = "trace", skip(self))]
+    async fn hash(&self, alias: &Alias) -> Result<Option<Hash>, RepoError> {
+        let key = alias.to_bytes();
+
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let opt = inner.alias_hashes.get_value(&tx, key)?;
+
+            Ok(opt.and_then(Hash::from_fjall_slice))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn aliases_for_hash(&self, hash: Hash) -> Result<Vec<Alias>, RepoError> {
+        self.op(move |inner| {
+            let tx = inner.db.read_tx();
+
+            let v = tx
+                .prefix(&inner.alias_hashes.inverse, hash.to_fjall_slice())
+                .filter_map(Result::ok)
+                .filter_map(|(_, alias_slice)| Alias::from_slice(&alias_slice))
+                .collect::<Vec<_>>();
+
+            Ok(v)
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    async fn cleanup_alias(&self, alias: &Alias) -> Result<(), RepoError> {
+        let alias: Slice = alias.to_bytes().into();
+
+        self.op(move |inner| {
+            let mut tx = inner.db.write_tx();
+
+            inner.alias_hashes.remove_by_key(&mut tx, alias.clone())?;
+
+            tx.remove(&inner.alias_delete_tokens, alias);
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+}
+
+impl std::fmt::Debug for FjallRepo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FjallRepo").finish()
+    }
 }
