@@ -405,20 +405,22 @@ impl Args {
                 let media = Media::default();
                 let metrics = Metrics::default();
 
+                let config_format = ConfigFormat {
+                    server,
+                    client,
+                    upgrade,
+                    old_repo,
+                    tracing,
+                    metrics,
+                    media,
+                    repo: None,
+                    store: None,
+                };
+
                 match repo {
                     MigrateRepoFrom::Sled(MigrateSledRepo { from, to }) => match to {
                         MigrateRepoTo::Sled(MigrateSledInner { to }) => Output {
-                            config_format: ConfigFormat {
-                                server,
-                                client,
-                                upgrade,
-                                old_repo,
-                                tracing,
-                                metrics,
-                                media,
-                                repo: None,
-                                store: None,
-                            },
+                            config_format,
                             operation: Operation::MigrateRepo {
                                 concurrency,
                                 from: from.into(),
@@ -428,17 +430,17 @@ impl Args {
                             config_file,
                         },
                         MigrateRepoTo::Postgres(MigratePostgresInner { to }) => Output {
-                            config_format: ConfigFormat {
-                                server,
-                                client,
-                                upgrade,
-                                old_repo,
-                                tracing,
-                                metrics,
-                                media,
-                                repo: None,
-                                store: None,
+                            config_format,
+                            operation: Operation::MigrateRepo {
+                                concurrency,
+                                from: from.into(),
+                                to: to.into(),
                             },
+                            save_to,
+                            config_file,
+                        },
+                        MigrateRepoTo::Fjall(MigrateFjallInner { to }) => Output {
+                            config_format,
                             operation: Operation::MigrateRepo {
                                 concurrency,
                                 from: from.into(),
@@ -450,17 +452,7 @@ impl Args {
                     },
                     MigrateRepoFrom::Postgres(MigratePostgresRepo { from, to }) => match to {
                         MigrateRepoTo::Sled(MigrateSledInner { to }) => Output {
-                            config_format: ConfigFormat {
-                                server,
-                                client,
-                                upgrade,
-                                old_repo,
-                                tracing,
-                                metrics,
-                                media,
-                                repo: None,
-                                store: None,
-                            },
+                            config_format,
                             operation: Operation::MigrateRepo {
                                 concurrency,
                                 from: from.into(),
@@ -470,17 +462,49 @@ impl Args {
                             config_file,
                         },
                         MigrateRepoTo::Postgres(MigratePostgresInner { to }) => Output {
-                            config_format: ConfigFormat {
-                                server,
-                                client,
-                                upgrade,
-                                old_repo,
-                                tracing,
-                                metrics,
-                                media,
-                                repo: None,
-                                store: None,
+                            config_format,
+                            operation: Operation::MigrateRepo {
+                                concurrency,
+                                from: from.into(),
+                                to: to.into(),
                             },
+                            save_to,
+                            config_file,
+                        },
+                        MigrateRepoTo::Fjall(MigrateFjallInner { to }) => Output {
+                            config_format,
+                            operation: Operation::MigrateRepo {
+                                concurrency,
+                                from: from.into(),
+                                to: to.into(),
+                            },
+                            save_to,
+                            config_file,
+                        },
+                    },
+                    MigrateRepoFrom::Fjall(MigrateFjallRepo { from, to }) => match to {
+                        MigrateRepoTo::Sled(MigrateSledInner { to }) => Output {
+                            config_format,
+                            operation: Operation::MigrateRepo {
+                                concurrency,
+                                from: from.into(),
+                                to: to.into(),
+                            },
+                            save_to,
+                            config_file,
+                        },
+                        MigrateRepoTo::Postgres(MigratePostgresInner { to }) => Output {
+                            config_format,
+                            operation: Operation::MigrateRepo {
+                                concurrency,
+                                from: from.into(),
+                                to: to.into(),
+                            },
+                            save_to,
+                            config_file,
+                        },
+                        MigrateRepoTo::Fjall(MigrateFjallInner { to }) => Output {
+                            config_format,
                             operation: Operation::MigrateRepo {
                                 concurrency,
                                 from: from.into(),
@@ -1320,6 +1344,7 @@ enum MigrateStoreFrom {
 enum MigrateRepoFrom {
     Sled(MigrateSledRepo),
     Postgres(MigratePostgresRepo),
+    Fjall(MigrateFjallRepo),
 }
 
 /// Configure the destination storage for pict-rs storage migration
@@ -1341,6 +1366,8 @@ enum MigrateRepoTo {
     Sled(MigrateSledInner),
     /// Migrate to the provided postgres repo
     Postgres(MigratePostgresInner),
+    /// Migrate to the provided fjall repo
+    Fjall(MigrateFjallInner),
 }
 
 /// Migrate pict-rs' storage from the provided filesystem storage
@@ -1373,6 +1400,16 @@ struct MigratePostgresRepo {
     to: MigrateRepoTo,
 }
 
+/// Migrate pict-rs' repo from the provided fjall repo
+#[derive(Debug, Parser)]
+struct MigrateFjallRepo {
+    #[command(flatten)]
+    from: Fjall,
+
+    #[command(subcommand)]
+    to: MigrateRepoTo,
+}
+
 /// Migrate pict-rs' storage to the provided filesystem storage
 #[derive(Debug, Parser)]
 struct MigrateFilesystemInner {
@@ -1395,6 +1432,13 @@ struct MigrateSledInner {
 struct MigratePostgresInner {
     #[command(flatten)]
     to: Postgres,
+}
+
+/// Migrate pict-rs' repo to the provided fjall repo
+#[derive(Debug, Parser)]
+struct MigrateFjallInner {
+    #[command(flatten)]
+    to: Fjall,
 }
 
 /// Migrate pict-rs' storage from the provided object storage
@@ -1446,6 +1490,9 @@ enum Repo {
     Sled(Sled),
     /// Run pict-rs with the provided postgres-backed data repository
     Postgres(Postgres),
+
+    /// Run pict-rs with the provided fjall-backed data repository
+    Fjall(Fjall),
 }
 
 /// Configuration for filesystem media storage
@@ -1529,6 +1576,16 @@ pub(super) struct Sled {
     #[arg(short, long)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) export_path: Option<PathBuf>,
+}
+
+/// Configuration for the fjall-backed data repository
+#[derive(Debug, Parser, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct Fjall {
+    /// The path to store the fjall database
+    #[arg(short, long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) fjall_path: Option<PathBuf>,
 }
 
 /// Configuration for the postgres-backed data repository

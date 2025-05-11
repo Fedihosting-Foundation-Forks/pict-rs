@@ -2260,6 +2260,9 @@ impl PictRsConfiguration {
                     Repo::Postgres(_) => {
                         launch(state, |_| {}).await?;
                     }
+                    Repo::Fjall(_) => {
+                        launch(state, |_| {}).await?;
+                    }
                 }
             }
             config::Store::ObjectStorage(object_config) => {
@@ -2292,6 +2295,9 @@ impl PictRsConfiguration {
                         launch(state, move |sc| sled_extra_config(sc, sled_repo.clone())).await?;
                     }
                     Repo::Postgres(_) => {
+                        launch(state, |_| {}).await?;
+                    }
+                    Repo::Fjall(_) => {
                         launch(state, |_| {}).await?;
                     }
                 }

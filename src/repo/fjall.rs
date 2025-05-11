@@ -1,5 +1,7 @@
 use crate::{
-    error_code::OwnedErrorCode, future::WithPollTimer, serde_str::Serde,
+    error_code::{ErrorCode, OwnedErrorCode},
+    future::WithPollTimer,
+    serde_str::Serde,
     stream::from_unsend_iterator,
 };
 use dashmap::DashMap;
@@ -8,7 +10,14 @@ use fjall::{
     WriteTransaction,
 };
 use futures_core::stream::LocalBoxStream;
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use url::Url;
 use uuid::Uuid;
 
@@ -16,12 +25,13 @@ use super::{
     metrics::{PopMetricsGuard, PushMetricsGuard, WaitMetricsGuard},
     notification_map::NotificationMap,
     Alias, AliasAccessRepo, AliasAlreadyExists, AliasRepo, BaseRepo, DeleteToken, Details,
-    DetailsRepo, Hash, HashAlreadyExists, HashPage, HashRepo, JobId, JobResult, NotificationEntry,
-    OrderedHash, ProxyAlreadyExists, ProxyRepo, QueueRepo, RepoError, SettingsRepo,
-    StoreMigrationRepo, UploadId, UploadRepo, UploadResult, VariantAccessRepo,
+    DetailsRepo, FullRepo, Hash, HashAlreadyExists, HashPage, HashRepo, JobId, JobResult,
+    NotificationEntry, OrderedHash, ProxyAlreadyExists, ProxyRepo, QueueRepo, RepoError,
+    SettingsRepo, StoreMigrationRepo, UploadId, UploadRepo, UploadResult, VariantAccessRepo,
     VariantAlreadyExists, VariantRepo,
 };
 
+#[derive(Clone)]
 pub(crate) struct FjallRepo {
     inner: Arc<FjallInner>,
 }
@@ -48,13 +58,21 @@ struct FjallInner {
     variant_notifications: NotificationMap,
     variant_process_map: DashMap<(Hash, String), time::OffsetDateTime>,
     hash_variant_identifiers: TransactionalPartitionHandle,
-    alias_hashes: BidirectionalMapping,
+    alias_hashes: BelongsTo,
     alias_delete_tokens: TransactionalPartitionHandle,
+    healthz: TransactionalPartitionHandle,
+    healthz_count: Arc<AtomicU64>,
     db: TransactionalKeyspace,
 }
 
 #[derive(Clone)]
 struct BidirectionalMapping {
+    forward: TransactionalPartitionHandle,
+    inverse: TransactionalPartitionHandle,
+}
+
+#[derive(Clone)]
+struct BelongsTo {
     forward: TransactionalPartitionHandle,
     inverse: TransactionalPartitionHandle,
 }
@@ -78,6 +96,17 @@ pub(crate) enum FjallError {
 
     #[error("Error decoding utf8 string")]
     Utf8(#[source] std::str::Utf8Error),
+}
+
+impl FjallError {
+    pub(super) const fn error_code(&self) -> ErrorCode {
+        match self {
+            Self::Fjall(_) | Self::VariantKey(_) | Self::Utf8(_) => ErrorCode::FJALL_ERROR,
+            Self::Details(_) => ErrorCode::EXTRACT_DETAILS,
+            Self::UploadResult(_) => ErrorCode::EXTRACT_UPLOAD_RESULT,
+            Self::Job(_) => ErrorCode::EXTRACT_JOB,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -198,20 +227,91 @@ impl BidirectionalMapping {
     }
 }
 
-fn transform_error(_e: FjallError) -> RepoError {
-    todo!()
+impl BelongsTo {
+    fn open(db: &TransactionalKeyspace, name: &str) -> Result<Self, fjall::Error> {
+        let forward_name = format!("{name}-forward");
+        let inverse_name = format!("{name}-inverse");
+
+        let forward = db.open_partition(&forward_name, Default::default())?;
+        let inverse = db.open_partition(&inverse_name, Default::default())?;
+
+        Ok(Self { forward, inverse })
+    }
+
+    fn add_unique_mapping<K, V>(
+        &self,
+        transaction: &mut WriteTransaction,
+        key: K,
+        value: V,
+    ) -> Result<Result<(), MappingAlreadyExists>, fjall::Error>
+    where
+        K: Into<Slice>,
+        V: Into<Slice>,
+    {
+        let key = key.into();
+        let value = value.into();
+
+        let prev = transaction.fetch_update(&self.forward, key.clone(), |old_value| {
+            if old_value.is_some() {
+                old_value.cloned()
+            } else {
+                Some(value.clone())
+            }
+        })?;
+
+        if prev.is_some() {
+            Ok(Err(MappingAlreadyExists))
+        } else {
+            let mut inverse_key = value.to_vec();
+            inverse_key.extend_from_slice(&key[..]);
+
+            transaction.insert(&self.inverse, inverse_key, key);
+
+            Ok(Ok(()))
+        }
+    }
+
+    fn get_value<K>(
+        &self,
+        transaction: &ReadTransaction,
+        key: K,
+    ) -> Result<Option<Slice>, fjall::Error>
+    where
+        K: AsRef<[u8]>,
+    {
+        transaction.get(&self.forward, key)
+    }
+
+    fn remove_mapping<K>(
+        &self,
+        transaction: &mut WriteTransaction,
+        key: K,
+    ) -> Result<(), fjall::Error>
+    where
+        K: Into<Slice>,
+    {
+        let key = key.into();
+
+        if let Some(value) = transaction.get(&self.forward, key.clone())? {
+            let mut inverse_key = value.to_vec();
+            inverse_key.extend_from_slice(&value[..]);
+
+            transaction.remove(&self.forward, key);
+            transaction.remove(&self.inverse, inverse_key);
+        }
+
+        Ok(())
+    }
 }
 
 type SliceBounds = (std::ops::Bound<Slice>, std::ops::Bound<Slice>);
 
 impl FjallRepo {
     #[tracing::instrument]
-    pub(crate) fn build(mut path: PathBuf, cache_capacity: u64) -> color_eyre::Result<Self> {
-        path.push("v0.5.0");
+    pub(crate) fn build(mut path: PathBuf) -> color_eyre::Result<Self> {
+        path.push("v0.5.18");
 
-        let db = Config::new(path)
-            .cache_size(cache_capacity)
-            .open_transactional()?;
+        let db = Config::new(path).open_transactional()?;
 
         if db.partition_count() == 0 {
             tracing::info!("No existing Fjall database found, creating an empty Fjall repo");
@@ -242,9 +342,11 @@ impl FjallRepo {
                 variant_process_map: DashMap::new(),
                 hash_variant_identifiers: db
                     .open_partition("hash-variant-identifiers", Default::default())?,
-                alias_hashes: BidirectionalMapping::open(&db, "alias-hashes")?,
+                alias_hashes: BelongsTo::open(&db, "alias-hashes")?,
                 alias_delete_tokens: db
                     .open_partition("alias-delete-tokens", Default::default())?,
+                healthz: db.open_partition("healthz", Default::default())?,
+                healthz_count: Arc::new(AtomicU64::new(0)),
                 db,
             }),
         })
@@ -260,7 +362,7 @@ impl FjallRepo {
         crate::sync::spawn_blocking("fjall-io", move || (function)(&inner))
             .await
             .map_err(|_| RepoError::Canceled)?
-            .map_err(transform_error)
+            .map_err(RepoError::FjallError)
     }
 
     async fn bounded_hashes(
@@ -319,6 +421,23 @@ impl FjallRepo {
 }
 
 impl BaseRepo for FjallRepo {}
+
+#[async_trait::async_trait(?Send)]
+impl FullRepo for FjallRepo {
+    async fn health_check(&self) -> Result<(), RepoError> {
+        self.op(|inner| {
+            let next = inner.healthz_count.fetch_add(1, Ordering::Relaxed);
+            let mut tx = inner.db.write_tx();
+
+            tx.insert(&inner.healthz, "healthz", next.to_be_bytes());
+
+            tx.commit()?;
+
+            Ok(())
+        })
+        .await
+    }
+}
 
 #[async_trait::async_trait(?Send)]
 impl ProxyRepo for FjallRepo {
@@ -433,7 +552,7 @@ impl AliasAccessRepo for FjallRepo {
                     .range(&inner.alias_accesses.inverse, ..=time_bytes)
                     .filter_map(|res| {
                         res.map_err(FjallError::from)
-                            .map_err(transform_error)
+                            .map_err(RepoError::FjallError)
                             .map(|(_, value)| Alias::from_slice(&value))
                             .transpose()
                     });
@@ -533,11 +652,13 @@ impl VariantAccessRepo for FjallRepo {
 
                 tx.range(&inner.variant_accesses.inverse, ..=time_bytes)
                     .map(|res| {
-                        let (_, bytes) = res.map_err(FjallError::from).map_err(transform_error)?;
+                        let (_, bytes) = res
+                            .map_err(FjallError::from)
+                            .map_err(RepoError::FjallError)?;
 
                         parse_variant_access_key(bytes)
                             .map_err(FjallError::from)
-                            .map_err(transform_error)
+                            .map_err(RepoError::FjallError)
                     })
             },
             8,
@@ -693,24 +814,29 @@ impl UploadRepo for FjallRepo {
                     let maybe_slice = tx.get(&inner.uploads, upload_id.as_bytes())?;
 
                     if let Some(slice) = maybe_slice {
-                        let result = serde_json::from_slice::<InnerUploadResult>(&slice)
-                            .map_err(FjallError::UploadResult)?;
+                        if slice != b"1" {
+                            let result = serde_json::from_slice::<InnerUploadResult>(&slice)
+                                .map_err(FjallError::UploadResult)?;
 
-                        Ok(Some(result))
+                            Ok(Ok(Some(result)))
+                        } else {
+                            Ok(Ok(None))
+                        }
                     } else {
-                        Ok(None)
+                        Ok(Err(RepoError::AlreadyClaimed))
                     }
                 })
-                .await?;
+                .await??;
 
-            if let Some(result) = maybe_result {
-                guard.disarm();
-                return Ok(result.into());
-            }
-
-            match notified.await {
-                Ok(()) => tracing::debug!("Notified"),
-                Err(_) => tracing::trace!("Timed out"),
+            match maybe_result {
+                Some(result) => {
+                    guard.disarm();
+                    return Ok(result.into());
+                }
+                None => match notified.await {
+                    Ok(()) => tracing::debug!("Notified"),
+                    Err(_) => tracing::trace!("Timed out"),
+                },
             }
         }
     }
@@ -1102,7 +1228,7 @@ impl DetailsRepo for FjallRepo {
         let key = identifier.clone();
         let details = serde_json::to_vec(&details.inner)
             .map_err(FjallError::Details)
-            .map_err(transform_error)?;
+            .map_err(RepoError::FjallError)?;
 
         self.op(move |inner| {
             let mut tx = inner.db.write_tx();
@@ -1346,7 +1472,6 @@ impl HashRepo for FjallRepo {
                     .insert_unique(&mut tx, hash.clone(), created_key)?
             {
                 tx.rollback();
-
                 return Ok(Err(HashAlreadyExists));
             }
 
@@ -1381,7 +1506,7 @@ impl HashRepo for FjallRepo {
 
             let opt = tx.get(&inner.hash_identifiers, hash.to_fjall_slice())?;
 
-            Ok(opt.map(try_into_arc_str).transpose()?)
+            opt.map(try_into_arc_str).transpose()
         })
         .await
     }
@@ -1664,12 +1789,6 @@ impl VariantRepo for FjallRepo {
     }
 }
 
-fn hash_alias_key(hash: &Slice, alias: &Slice) -> Slice {
-    let mut v = hash.to_vec();
-    v.extend_from_slice(alias);
-    Slice::from(v)
-}
-
 #[async_trait::async_trait(?Send)]
 impl AliasRepo for FjallRepo {
     #[tracing::instrument(level = "trace", skip(self))]
@@ -1689,7 +1808,7 @@ impl AliasRepo for FjallRepo {
             if let Err(MappingAlreadyExists) =
                 inner
                     .alias_hashes
-                    .insert_unique(&mut tx, alias.clone(), hash)?
+                    .add_unique_mapping(&mut tx, alias.clone(), hash)?
             {
                 tx.rollback();
                 return Ok(Err(AliasAlreadyExists));
@@ -1761,7 +1880,7 @@ impl AliasRepo for FjallRepo {
         self.op(move |inner| {
             let mut tx = inner.db.write_tx();
 
-            inner.alias_hashes.remove_by_key(&mut tx, alias.clone())?;
+            inner.alias_hashes.remove_mapping(&mut tx, alias.clone())?;
 
             tx.remove(&inner.alias_delete_tokens, alias);
 
