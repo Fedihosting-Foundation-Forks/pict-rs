@@ -77,6 +77,26 @@ pub fn pict_rs_test_config(address: &str) -> serde_json::Value {
     })
 }
 
+pub fn pict_rs_fjall_config(address: &str) -> serde_json::Value {
+    let directory = format!("/tmp/pict-rs-test/{}", uuid::Uuid::now_v7());
+
+    serde_json::json!({
+         "server": {
+             "address": address,
+             "temporary_directory": format!("{directory}/tmp")
+         },
+         "repo": {
+             "type": "fjall",
+             "fjall_path": format!("{directory}/fjall-repo")
+         },
+         "store": {
+             "type": "filesystem",
+             "path": format!("{directory}/files")
+         }
+
+    })
+}
+
 fn spawn_pict_rs(config: serde_json::Value) -> tokio::task::JoinHandle<()> {
     tokio::task::spawn_local(async move {
         pict_rs::ConfigSource::memory(config)
