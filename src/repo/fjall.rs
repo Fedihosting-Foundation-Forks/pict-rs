@@ -10,6 +10,7 @@ use fjall::{
     WriteTransaction,
 };
 use futures_core::stream::LocalBoxStream;
+use path_gen::PathItem;
 use std::{
     path::PathBuf,
     sync::{
@@ -31,6 +32,22 @@ use super::{
     VariantAlreadyExists, VariantRepo,
 };
 
+mod bidirectional_mapping;
+mod hash;
+mod job_key;
+mod json;
+mod ordered_hash;
+mod string_field;
+mod timestamp;
+mod variant;
+
+use bidirectional_mapping::{BidirectionalMapping, MappingAlreadyExists};
+use job_key::JobKey;
+use json::Json;
+use string_field::StringField;
+use timestamp::Timestamp;
+use variant::Variant;
+
 #[derive(Clone)]
 pub(crate) struct FjallRepo {
     inner: Arc<FjallInner>,
@@ -38,20 +55,20 @@ pub(crate) struct FjallRepo {
 
 #[derive(Clone)]
 struct FjallInner {
-    proxies: BidirectionalMapping,
-    alias_accesses: BidirectionalMapping,
-    variant_accesses: BidirectionalMapping,
+    proxies: BidirectionalMapping<StringField<Url>, Alias>,
+    alias_accesses: BidirectionalMapping<Alias, Timestamp>,
+    variant_accesses: BidirectionalMapping<Variant, Timestamp>,
     uploads: TransactionalPartitionHandle,
     upload_notifications: NotificationMap,
     jobs: TransactionalPartitionHandle,
     job_state: TransactionalPartitionHandle,
     job_retries: TransactionalPartitionHandle,
-    unique_jobs: BidirectionalMapping,
+    unique_jobs: BidirectionalMapping<StringField<String>, JobKey>,
     job_notifications: NotificationMap,
     settings: TransactionalPartitionHandle,
     details: TransactionalPartitionHandle,
     migrated_identifiers: TransactionalPartitionHandle,
-    hashes: BidirectionalMapping,
+    hashes: BidirectionalMapping<Hash, Timestamp>,
     hash_identifiers: TransactionalPartitionHandle,
     hash_blurhashes: TransactionalPartitionHandle,
     hash_motion_identifiers: TransactionalPartitionHandle,
@@ -66,12 +83,6 @@ struct FjallInner {
 }
 
 #[derive(Clone)]
-struct BidirectionalMapping {
-    forward: TransactionalPartitionHandle,
-    inverse: TransactionalPartitionHandle,
-}
-
-#[derive(Clone)]
 struct BelongsTo {
     forward: TransactionalPartitionHandle,
     inverse: TransactionalPartitionHandle,
@@ -81,9 +92,6 @@ struct BelongsTo {
 pub(crate) enum FjallError {
     #[error("Error in fjall")]
     Fjall(#[from] fjall::Error),
-
-    #[error("Error parsing variant key")]
-    VariantKey(#[from] VariantKeyError),
 
     #[error("Error encoding or decoding upload result")]
     UploadResult(#[source] serde_json::Error),
@@ -101,129 +109,11 @@ pub(crate) enum FjallError {
 impl FjallError {
     pub(super) const fn error_code(&self) -> ErrorCode {
         match self {
-            Self::Fjall(_) | Self::VariantKey(_) | Self::Utf8(_) => ErrorCode::FJALL_ERROR,
+            Self::Fjall(_) | Self::Utf8(_) => ErrorCode::FJALL_ERROR,
             Self::Details(_) => ErrorCode::EXTRACT_DETAILS,
             Self::UploadResult(_) => ErrorCode::EXTRACT_UPLOAD_RESULT,
             Self::Job(_) => ErrorCode::EXTRACT_JOB,
         }
-    }
-}
-
-#[derive(Debug)]
-struct MappingAlreadyExists;
-
-impl BidirectionalMapping {
-    fn open(db: &TransactionalKeyspace, name: &str) -> Result<Self, fjall::Error> {
-        let forward_name = format!("{name}-forward");
-        let inverse_name = format!("{name}-inverse");
-
-        let forward = db.open_partition(&forward_name, Default::default())?;
-        let inverse = db.open_partition(&inverse_name, Default::default())?;
-
-        Ok(Self { forward, inverse })
-    }
-
-    fn insert_unique<K, V>(
-        &self,
-        transaction: &mut WriteTransaction,
-        key: K,
-        value: V,
-    ) -> Result<Result<(), MappingAlreadyExists>, fjall::Error>
-    where
-        K: Into<Slice>,
-        V: Into<Slice>,
-    {
-        let key = key.into();
-        let value = value.into();
-
-        let prev = transaction.fetch_update(&self.forward, key.clone(), |old_value| {
-            if old_value.is_some() {
-                old_value.cloned()
-            } else {
-                Some(value.clone())
-            }
-        })?;
-
-        if prev.is_some() {
-            Ok(Err(MappingAlreadyExists))
-        } else {
-            transaction.insert(&self.inverse, value, key);
-
-            Ok(Ok(()))
-        }
-    }
-
-    fn overwrite<K, V>(
-        &self,
-        transaction: &mut WriteTransaction,
-        key: K,
-        value: V,
-    ) -> Result<(), fjall::Error>
-    where
-        K: Into<Slice>,
-        V: Into<Slice>,
-    {
-        let key = key.into();
-        let value = value.into();
-
-        let prev = transaction.get(&self.forward, key.clone())?;
-
-        transaction.insert(&self.forward, key.clone(), value.clone());
-
-        if let Some(old_value) = prev {
-            transaction.remove(&self.inverse, old_value);
-        }
-
-        transaction.insert(&self.inverse, value, key);
-
-        Ok(())
-    }
-
-    fn get_value<K>(
-        &self,
-        transaction: &ReadTransaction,
-        key: K,
-    ) -> Result<Option<Slice>, fjall::Error>
-    where
-        K: AsRef<[u8]>,
-    {
-        transaction.get(&self.forward, key)
-    }
-
-    fn remove_by_value<V>(
-        &self,
-        transaction: &mut WriteTransaction,
-        value: V,
-    ) -> Result<(), fjall::Error>
-    where
-        V: Into<Slice>,
-    {
-        let value = value.into();
-
-        if let Some(key) = transaction.get(&self.inverse, value.clone())? {
-            transaction.remove(&self.inverse, value);
-            transaction.remove(&self.forward, key);
-        }
-
-        Ok(())
-    }
-
-    fn remove_by_key<K>(
-        &self,
-        transaction: &mut WriteTransaction,
-        key: K,
-    ) -> Result<(), fjall::Error>
-    where
-        K: Into<Slice>,
-    {
-        let key = key.into();
-
-        if let Some(value) = transaction.get(&self.forward, key.clone())? {
-            transaction.remove(&self.forward, key);
-            transaction.remove(&self.inverse, value);
-        }
-
-        Ok(())
     }
 }
 
@@ -302,9 +192,25 @@ impl BelongsTo {
 
         Ok(())
     }
+
+    fn get_keys<V>(
+        &self,
+        transaction: &ReadTransaction,
+        value: V,
+    ) -> impl DoubleEndedIterator<Item = Slice> + 'static
+    where
+        V: Into<Slice>,
+    {
+        let value = value.into();
+
+        transaction
+            .prefix(&self.inverse, value)
+            .filter_map(Result::ok)
+            .map(|(_, k)| k)
+    }
 }
 
-type SliceBounds = (std::ops::Bound<Slice>, std::ops::Bound<Slice>);
+type HashBounds = (std::ops::Bound<Timestamp>, std::ops::Bound<Timestamp>);
 
 impl FjallRepo {
     #[tracing::instrument]
@@ -319,15 +225,21 @@ impl FjallRepo {
 
         Ok(Self {
             inner: Arc::new(FjallInner {
-                proxies: BidirectionalMapping::open(&db, "proxies")?,
-                alias_accesses: BidirectionalMapping::open(&db, "alias-accesses")?,
-                variant_accesses: BidirectionalMapping::open(&db, "variant-accesses")?,
+                proxies: bidirectional_mapping::BidirectionalMapping::open(&db, "proxies")?,
+                alias_accesses: bidirectional_mapping::BidirectionalMapping::open(
+                    &db,
+                    "alias-accesses",
+                )?,
+                variant_accesses: bidirectional_mapping::BidirectionalMapping::open(
+                    &db,
+                    "variant-accesses",
+                )?,
                 uploads: db.open_partition("uploads", Default::default())?,
                 upload_notifications: NotificationMap::new(),
                 jobs: db.open_partition("jobs", Default::default())?,
                 job_state: db.open_partition("job-state", Default::default())?,
                 job_retries: db.open_partition("job-retries", Default::default())?,
-                unique_jobs: BidirectionalMapping::open(&db, "unique-jobs")?,
+                unique_jobs: bidirectional_mapping::BidirectionalMapping::open(&db, "unique-jobs")?,
                 job_notifications: NotificationMap::new(),
                 settings: db.open_partition("settings", Default::default())?,
                 details: db.open_partition("details", Default::default())?,
@@ -367,26 +279,33 @@ impl FjallRepo {
 
     async fn bounded_hashes(
         &self,
-        page_range: SliceBounds,
-        prev_range: Option<SliceBounds>,
+        page_range: HashBounds,
+        prev_range: Option<HashBounds>,
         limit: usize,
     ) -> Result<HashPage, RepoError> {
         self.op(move |inner| {
             let tx = inner.db.read_tx();
 
-            let page_iter = tx.range(&inner.hashes.inverse, page_range);
+            let page_iter = inner.hashes.range_by_value(&tx, page_range);
 
             let page_iter = page_iter
                 .rev()
-                .map(|res| res.map(|(k, _)| k))
-                .filter_map(|res| res.map(parse_ordered_hash).transpose())
+                .map(|res| {
+                    res.map(|(hash, Timestamp(timestamp, ..))| OrderedHash { hash, timestamp })
+                })
                 .take(limit + 1);
 
             let prev = prev_range
                 .and_then(|prev_range| {
-                    tx.range(&inner.hashes.inverse, prev_range)
-                        .map(|res| res.map(|(k, _)| k))
-                        .filter_map(|res| res.map(parse_ordered_hash).transpose())
+                    inner
+                        .hashes
+                        .range_by_value(&tx, prev_range)
+                        .map(|res| {
+                            res.map(|(hash, Timestamp(timestamp, ..))| OrderedHash {
+                                hash,
+                                timestamp,
+                            })
+                        })
                         .take(limit + 1)
                         .last()
                 })
@@ -451,7 +370,7 @@ impl ProxyRepo for FjallRepo {
 
             match inner
                 .proxies
-                .insert_unique(&mut tx, url.as_str().as_bytes(), alias.to_bytes())?
+                .insert_unique(&mut tx, StringField(url), alias)?
             {
                 Ok(()) => {
                     tx.commit()?;
@@ -470,9 +389,9 @@ impl ProxyRepo for FjallRepo {
         self.op(move |inner| {
             let tx = inner.db.read_tx();
 
-            let alias = inner.proxies.get_value(&tx, url.as_str().as_bytes())?;
+            let alias = inner.proxies.get(&tx, StringField(url))?;
 
-            Ok(alias.and_then(|a| Alias::from_slice(&a)))
+            Ok(alias)
         })
         .await
     }
@@ -481,7 +400,7 @@ impl ProxyRepo for FjallRepo {
         self.op(move |inner| {
             let mut tx = inner.db.write_tx();
 
-            inner.proxies.remove_by_value(&mut tx, alias.to_bytes())?;
+            inner.proxies.remove_by_value(&mut tx, alias)?;
 
             Ok(())
         })
@@ -498,15 +417,11 @@ impl AliasAccessRepo for FjallRepo {
         accessed: time::OffsetDateTime,
     ) -> Result<(), RepoError> {
         self.op(move |inner| {
-            let mut value_bytes = accessed.unix_timestamp_nanos().to_be_bytes().to_vec();
-            value_bytes.extend_from_slice(&alias.to_bytes());
-            let value_bytes = Slice::from(value_bytes);
+            let timestamp = Timestamp(accessed, alias.to_bytes());
 
             let mut tx = inner.db.write_tx();
 
-            inner
-                .alias_accesses
-                .overwrite(&mut tx, alias.to_bytes(), value_bytes)?;
+            inner.alias_accesses.overwrite(&mut tx, alias, timestamp)?;
 
             Ok(())
         })
@@ -520,17 +435,9 @@ impl AliasAccessRepo for FjallRepo {
         self.op(move |inner| {
             let tx = inner.db.read_tx();
 
-            let Some(timestamp) = inner.alias_accesses.get_value(&tx, alias.to_bytes())? else {
-                return Ok(None);
-            };
+            let opt = inner.alias_accesses.get(&tx, alias)?;
 
-            let timestamp = timestamp[0..16].try_into().expect("valid timestamp bytes");
-
-            let timestamp =
-                time::OffsetDateTime::from_unix_timestamp_nanos(i128::from_be_bytes(timestamp))
-                    .expect("valid timestamp");
-
-            Ok(Some(timestamp))
+            Ok(opt.map(|Timestamp(accessed, ..)| accessed))
         })
         .await
     }
@@ -540,24 +447,20 @@ impl AliasAccessRepo for FjallRepo {
         &self,
         timestamp: time::OffsetDateTime,
     ) -> Result<LocalBoxStream<'static, Result<Alias, RepoError>>, RepoError> {
+        use std::ops::Bound;
+
         let inner = Arc::clone(&self.inner);
 
         Ok(Box::pin(from_unsend_iterator(
             move || {
-                let time_bytes = timestamp.unix_timestamp_nanos().to_be_bytes().to_vec();
+                let time_bytes = Timestamp(timestamp, vec![]);
 
                 let tx = inner.db.read_tx();
 
-                let iterator = tx
-                    .range(&inner.alias_accesses.inverse, ..=time_bytes)
-                    .filter_map(|res| {
-                        res.map_err(FjallError::from)
-                            .map_err(RepoError::FjallError)
-                            .map(|(_, value)| Alias::from_slice(&value))
-                            .transpose()
-                    });
-
-                iterator
+                inner
+                    .alias_accesses
+                    .get_keys_range(&tx, (Bound::Unbounded, Bound::Included(time_bytes)))
+                    .map(|res| res.map_err(FjallError::from).map_err(RepoError::FjallError))
             },
             8,
         )))
@@ -568,9 +471,7 @@ impl AliasAccessRepo for FjallRepo {
         self.op(move |inner| {
             let mut tx = inner.db.write_tx();
 
-            inner
-                .alias_accesses
-                .remove_by_key(&mut tx, alias.to_bytes())?;
+            inner.alias_accesses.remove(&mut tx, alias)?;
 
             tx.commit()?;
 
@@ -590,18 +491,12 @@ impl VariantAccessRepo for FjallRepo {
         accessed: time::OffsetDateTime,
     ) -> Result<(), RepoError> {
         self.op(move |inner| {
-            let hash = hash.to_bytes();
-            let key = Slice::from(variant_access_key(&hash, &variant));
-
-            let mut value_bytes = accessed.unix_timestamp_nanos().to_be_bytes().to_vec();
-            value_bytes.extend_from_slice(&key);
-            let value_bytes = Slice::from(value_bytes);
+            let key = Variant(hash, variant);
+            let value = Timestamp(accessed, key.to_bytes().to_vec());
 
             let mut tx = inner.db.write_tx();
 
-            inner
-                .variant_accesses
-                .overwrite(&mut tx, key, value_bytes)?;
+            inner.variant_accesses.overwrite(&mut tx, key, value)?;
 
             tx.commit()?;
 
@@ -617,22 +512,13 @@ impl VariantAccessRepo for FjallRepo {
         variant: String,
     ) -> Result<Option<time::OffsetDateTime>, RepoError> {
         self.op(move |inner| {
-            let hash = hash.to_bytes();
-            let key = variant_access_key(&hash, &variant);
+            let key = Variant(hash, variant);
 
             let tx = inner.db.read_tx();
 
-            let Some(timestamp) = inner.variant_accesses.get_value(&tx, key)? else {
-                return Ok(None);
-            };
+            let opt = inner.variant_accesses.get(&tx, key)?;
 
-            let timestamp = timestamp[0..16].try_into().expect("valid timestamp bytes");
-
-            let timestamp =
-                time::OffsetDateTime::from_unix_timestamp_nanos(i128::from_be_bytes(timestamp))
-                    .expect("valid timestamp");
-
-            Ok(Some(timestamp))
+            Ok(opt.map(|Timestamp(accessed, ..)| accessed))
         })
         .await
     }
@@ -642,23 +528,23 @@ impl VariantAccessRepo for FjallRepo {
         &self,
         timestamp: time::OffsetDateTime,
     ) -> Result<LocalBoxStream<'static, Result<(Hash, String), RepoError>>, RepoError> {
+        use std::ops::Bound;
+
         let inner = Arc::clone(&self.inner);
 
         Ok(Box::pin(from_unsend_iterator(
             move || {
-                let time_bytes = timestamp.unix_timestamp_nanos().to_be_bytes().to_vec();
+                let time_bytes = Timestamp(timestamp, vec![]);
 
                 let tx = inner.db.read_tx();
 
-                tx.range(&inner.variant_accesses.inverse, ..=time_bytes)
+                inner
+                    .variant_accesses
+                    .get_keys_range(&tx, (Bound::Unbounded, Bound::Included(time_bytes)))
                     .map(|res| {
-                        let (_, bytes) = res
-                            .map_err(FjallError::from)
-                            .map_err(RepoError::FjallError)?;
-
-                        parse_variant_access_key(bytes)
-                            .map_err(FjallError::from)
+                        res.map_err(FjallError::from)
                             .map_err(RepoError::FjallError)
+                            .map(|Variant(hash, variant)| (hash, variant))
                     })
             },
             8,
@@ -668,12 +554,11 @@ impl VariantAccessRepo for FjallRepo {
     #[tracing::instrument(level = "debug", skip(self))]
     async fn remove_variant_access(&self, hash: Hash, variant: String) -> Result<(), RepoError> {
         self.op(move |inner| {
-            let hash = hash.to_bytes();
-            let key = Slice::from(variant_access_key(&hash, &variant));
+            let key = Variant(hash, variant);
 
             let mut tx = inner.db.write_tx();
 
-            inner.variant_accesses.remove_by_key(&mut tx, key)?;
+            inner.variant_accesses.remove(&mut tx, key)?;
 
             tx.commit()?;
 
@@ -681,64 +566,6 @@ impl VariantAccessRepo for FjallRepo {
         })
         .await
     }
-}
-
-fn variant_access_key(hash: &[u8], variant: &str) -> Vec<u8> {
-    let variant = variant.as_bytes();
-
-    let hash_len: u64 = u64::try_from(hash.len()).expect("Length is reasonable");
-
-    let mut out = Vec::with_capacity(8 + hash.len() + variant.len());
-
-    let hash_length_bytes: [u8; 8] = hash_len.to_be_bytes();
-    out.extend(hash_length_bytes);
-    out.extend(hash);
-    out.extend(variant);
-    out
-}
-
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum VariantKeyError {
-    #[error("Bytes too short to be VariantAccessKey")]
-    TooShort,
-
-    #[error("Prefix Length is longer than backing bytes")]
-    InvalidLength,
-
-    #[error("Invalid utf8 in Variant")]
-    Utf8,
-
-    #[error("Hash format is invalid")]
-    InvalidHash,
-}
-
-fn parse_variant_access_key(bytes: Slice) -> Result<(Hash, String), VariantKeyError> {
-    if bytes.len() < 8 {
-        return Err(VariantKeyError::TooShort);
-    }
-
-    let hash_len = u64::from_be_bytes(bytes[..8].try_into().expect("Verified length"));
-    let hash_len: usize = usize::try_from(hash_len).expect("Length is reasonable");
-
-    if (hash_len + 8) > bytes.len() {
-        return Err(VariantKeyError::InvalidLength);
-    }
-
-    let hash = Hash::from_bytes(&bytes[8..hash_len]).ok_or(VariantKeyError::InvalidHash)?;
-
-    let variant_len = bytes.len().saturating_sub(8).saturating_sub(hash_len);
-
-    if variant_len == 0 {
-        return Ok((hash, String::new()));
-    }
-
-    let variant_start = 8 + hash_len;
-
-    let variant = std::str::from_utf8(&bytes[variant_start..])
-        .map_err(|_| VariantKeyError::Utf8)?
-        .to_string();
-
-    Ok((hash, variant))
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -952,13 +779,6 @@ impl JobState {
     }
 }
 
-fn job_key(queue: &'static str, job_id: JobId) -> Arc<[u8]> {
-    let mut key = queue.as_bytes().to_vec();
-    key.extend(job_id.as_bytes());
-
-    Arc::from(key)
-}
-
 #[async_trait::async_trait(?Send)]
 impl QueueRepo for FjallRepo {
     async fn queue_length(&self) -> Result<u64, RepoError> {
@@ -984,23 +804,30 @@ impl QueueRepo for FjallRepo {
         let job_id = self
             .op(move |inner| {
                 let id = JobId::gen();
-                let key = job_key(queue_name, id);
+                let key = JobKey::New(queue_name, id);
                 let job = serde_json::to_vec(&job).map_err(FjallError::Job)?;
 
                 let mut tx = inner.db.write_tx();
 
                 if let Some(unique_key) = unique_key {
-                    match inner
-                        .unique_jobs
-                        .insert_unique(&mut tx, unique_key, key.clone())?
-                    {
+                    match inner.unique_jobs.insert_unique(
+                        &mut tx,
+                        StringField(unique_key.into()),
+                        key.clone(),
+                    )? {
                         Ok(()) => {}
                         Err(MappingAlreadyExists) => return Ok(None),
                     }
                 }
 
-                tx.insert(&inner.jobs, Arc::clone(&key), job);
-                tx.insert(&inner.job_state, key, JobState::pending().as_bytes());
+                let job_key_bytes = key.to_bytes();
+
+                tx.insert(&inner.jobs, job_key_bytes.as_ref(), job);
+                tx.insert(
+                    &inner.job_state,
+                    job_key_bytes.as_ref(),
+                    JobState::pending().as_bytes(),
+                );
 
                 tx.commit()?;
 
@@ -1113,11 +940,12 @@ impl QueueRepo for FjallRepo {
         job_id: JobId,
     ) -> Result<(), RepoError> {
         self.op(move |inner| {
-            let key = job_key(queue_name, job_id);
+            let key = JobKey::New(queue_name, job_id);
+            let key_bytes = key.to_bytes();
 
             let mut tx = inner.db.write_tx();
 
-            tx.update_fetch(&inner.job_state, key, move |old_value| {
+            tx.update_fetch(&inner.job_state, key_bytes.as_ref(), move |old_value| {
                 let new_state = JobState::running(worker_id);
 
                 if old_value.is_some() {
@@ -1146,27 +974,32 @@ impl QueueRepo for FjallRepo {
             .op(move |inner| {
                 let retry = matches!(job_status, JobResult::Failure);
 
-                let key = job_key(queue_name, job_id);
+                let key = JobKey::New(queue_name, job_id);
+                let key_bytes = key.to_bytes();
 
                 let mut tx = inner.db.write_tx();
 
                 let retry_count = tx
-                    .get(&inner.job_retries, &key)?
+                    .get(&inner.job_retries, key_bytes.as_ref())?
                     .and_then(|slice| slice[0..8].try_into().ok())
                     .map(u64::from_be_bytes)
                     .unwrap_or(5_u64)
                     .saturating_sub(1);
 
                 if retry_count > 0 && retry {
-                    tx.insert(&inner.job_retries, &key[..], retry_count.to_be_bytes());
+                    tx.insert(
+                        &inner.job_retries,
+                        key_bytes.as_ref(),
+                        retry_count.to_be_bytes(),
+                    );
                     tx.commit()?;
 
                     Ok(true)
                 } else {
-                    tx.remove(&inner.jobs, &key[..]);
-                    tx.remove(&inner.job_state, &key[..]);
-                    tx.remove(&inner.job_retries, &key[..]);
-                    inner.unique_jobs.remove_by_value(&mut tx, &key[..])?;
+                    tx.remove(&inner.jobs, key_bytes.as_ref());
+                    tx.remove(&inner.job_state, key_bytes.as_ref());
+                    tx.remove(&inner.job_retries, key_bytes.as_ref());
+                    inner.unique_jobs.remove_by_value(&mut tx, key)?;
 
                     tx.commit()?;
 
@@ -1351,32 +1184,6 @@ impl StoreMigrationRepo for FjallRepo {
     }
 }
 
-fn parse_ordered_hash(key: Slice) -> Option<OrderedHash> {
-    if key.len() < 16 {
-        return None;
-    }
-
-    let timestamp_bytes: [u8; 16] = key[0..16].try_into().ok()?;
-    let timestamp_i128 = i128::from_be_bytes(timestamp_bytes);
-    let timestamp = time::OffsetDateTime::from_unix_timestamp_nanos(timestamp_i128).ok()?;
-
-    let hash = Hash::from_bytes(&key[16..])?;
-
-    Some(OrderedHash { timestamp, hash })
-}
-
-fn serialize_ordered_hash(ordered_hash: &OrderedHash) -> Slice {
-    let mut bytes: Vec<u8> = ordered_hash
-        .timestamp
-        .unix_timestamp_nanos()
-        .to_be_bytes()
-        .into();
-
-    bytes.extend(ordered_hash.hash.to_bytes());
-
-    Slice::from(bytes)
-}
-
 fn try_into_arc_str(slice: Slice) -> Result<Arc<str>, FjallError> {
     std::str::from_utf8(&slice[..])
         .map_err(FjallError::Utf8)
@@ -1390,7 +1197,7 @@ impl HashRepo for FjallRepo {
         self.op(|inner| {
             let tx = inner.db.read_tx();
 
-            let len = tx.len(&inner.hashes.forward)?;
+            let len = inner.hashes.len(&tx)?;
 
             Ok(len as _)
         })
@@ -1401,9 +1208,12 @@ impl HashRepo for FjallRepo {
         self.op(move |inner| {
             let tx = inner.db.read_tx();
 
-            let opt = inner.hashes.get_value(&tx, hash.to_fjall_slice())?;
+            let opt = inner
+                .hashes
+                .get(&tx, hash.clone())?
+                .map(|Timestamp(timestamp, ..)| OrderedHash { hash, timestamp });
 
-            Ok(opt.and_then(parse_ordered_hash))
+            Ok(opt)
         })
         .await
     }
@@ -1417,13 +1227,10 @@ impl HashRepo for FjallRepo {
 
         let (page_range, prev_range) = match &bound {
             Some(ordered_hash) => {
-                let ordered_hash_bytes = serialize_ordered_hash(ordered_hash);
+                let timestamp = Timestamp(ordered_hash.timestamp, ordered_hash.hash.to_bytes());
                 (
-                    (
-                        Bound::Unbounded,
-                        Bound::Included(ordered_hash_bytes.clone()),
-                    ),
-                    Some((Bound::Included(ordered_hash_bytes), Bound::Unbounded)),
+                    (Bound::Unbounded, Bound::Included(timestamp.clone())),
+                    Some((Bound::Included(timestamp), Bound::Unbounded)),
                 )
             }
             None => ((Bound::Unbounded, Bound::Unbounded), None),
@@ -1439,10 +1246,10 @@ impl HashRepo for FjallRepo {
     ) -> Result<HashPage, RepoError> {
         use std::ops::Bound;
 
-        let date_nanos = date.unix_timestamp_nanos().to_be_bytes();
+        let timestamp = Timestamp(date, vec![]);
 
-        let page_range = (Bound::Unbounded, Bound::Included(Slice::from(date_nanos)));
-        let prev_range = Some((Bound::Included(Slice::from(date_nanos)), Bound::Unbounded));
+        let page_range = (Bound::Unbounded, Bound::Included(timestamp.clone()));
+        let prev_range = Some((Bound::Included(timestamp), Bound::Unbounded));
 
         self.bounded_hashes(page_range, prev_range, limit).await
     }
@@ -1456,12 +1263,7 @@ impl HashRepo for FjallRepo {
     ) -> Result<Result<(), HashAlreadyExists>, RepoError> {
         let identifier: fjall::Slice = identifier.as_bytes().to_vec().into();
 
-        let created_key = serialize_ordered_hash(&OrderedHash {
-            timestamp,
-            hash: hash.clone(),
-        });
-
-        let hash = hash.to_fjall_slice();
+        let created_key = Timestamp(timestamp, hash.to_bytes());
 
         self.op(move |inner| {
             let mut tx = inner.db.write_tx();
@@ -1475,7 +1277,7 @@ impl HashRepo for FjallRepo {
                 return Ok(Err(HashAlreadyExists));
             }
 
-            tx.insert(&inner.hash_identifiers, hash, identifier);
+            tx.insert(&inner.hash_identifiers, hash.to_bytes(), identifier);
 
             tx.commit()?;
 
@@ -1574,18 +1376,18 @@ impl HashRepo for FjallRepo {
         self.op(move |inner| {
             let mut tx = inner.db.write_tx();
 
-            let hash = hash.to_fjall_slice();
+            let hash_bytes = hash.to_fjall_slice();
 
             let variant_keys = tx
-                .prefix(&inner.hash_variant_identifiers, hash.clone())
+                .prefix(&inner.hash_variant_identifiers, hash_bytes.clone())
                 .filter_map(Result::ok)
                 .map(|(k, _)| k)
                 .collect::<Vec<_>>();
 
-            inner.hashes.remove_by_key(&mut tx, hash.clone())?;
-            tx.remove(&inner.hash_identifiers, hash.clone());
-            tx.remove(&inner.hash_motion_identifiers, hash.clone());
-            tx.remove(&inner.hash_blurhashes, hash);
+            inner.hashes.remove(&mut tx, hash)?;
+            tx.remove(&inner.hash_identifiers, hash_bytes.clone());
+            tx.remove(&inner.hash_motion_identifiers, hash_bytes.clone());
+            tx.remove(&inner.hash_blurhashes, hash_bytes);
 
             for key in variant_keys {
                 tx.remove(&inner.hash_variant_identifiers, key);
@@ -1862,10 +1664,10 @@ impl AliasRepo for FjallRepo {
         self.op(move |inner| {
             let tx = inner.db.read_tx();
 
-            let v = tx
-                .prefix(&inner.alias_hashes.inverse, hash.to_fjall_slice())
-                .filter_map(Result::ok)
-                .filter_map(|(_, alias_slice)| Alias::from_slice(&alias_slice))
+            let v = inner
+                .alias_hashes
+                .get_keys(&tx, hash.to_fjall_slice())
+                .filter_map(|alias_slice| Alias::from_slice(&alias_slice))
                 .collect::<Vec<_>>();
 
             Ok(v)

@@ -1148,6 +1148,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "flee"
+version = "0.1.0"
+source = "git+https://git.asonix.dog/asonix/path-gen#d05296b605d9925385274ff01a2a107996e7a6bb"
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2361,6 +2366,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "path-gen"
+version = "0.1.0"
+source = "git+https://git.asonix.dog/asonix/path-gen#d05296b605d9925385274ff01a2a107996e7a6bb"
+dependencies = [
+ "flee",
+]
+
+[[package]]
 name = "pathdiff"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2430,6 +2443,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "path-gen",
  "pin-project-lite",
  "rand 0.9.1",
  "refinery",
