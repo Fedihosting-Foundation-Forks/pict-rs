@@ -35,14 +35,18 @@ use super::{
 mod alias;
 mod bidirectional_mapping;
 mod hash;
+mod hash_variant;
 mod job_key;
 mod ordered_hash;
 mod timestamp;
+mod tree;
 mod variant;
 
 use bidirectional_mapping::{Mapping, MappingAlreadyExists};
+use hash_variant::HashVariant;
 use job_key::QueueJobKey;
 use timestamp::Timestamp;
+use tree::Mapping as _;
 use variant::Variant;
 
 #[derive(Clone)]
@@ -57,12 +61,8 @@ struct FjallInner {
     job_notifications: NotificationMap,
     details: TransactionalPartitionHandle,
     migrated_identifiers: TransactionalPartitionHandle,
-    hash_identifiers: TransactionalPartitionHandle,
-    hash_blurhashes: TransactionalPartitionHandle,
-    hash_motion_identifiers: TransactionalPartitionHandle,
     variant_notifications: NotificationMap,
     variant_process_map: DashMap<(Hash, String), time::OffsetDateTime>,
-    hash_variant_identifiers: TransactionalPartitionHandle,
     alias_hashes: BelongsTo,
     alias_delete_tokens: TransactionalPartitionHandle,
     healthz: TransactionalPartitionHandle,
@@ -86,15 +86,12 @@ pub(crate) enum FjallError {
 
     #[error("Error encoding or decoding details data")]
     Details(#[source] serde_json::Error),
-
-    #[error("Error decoding utf8 string")]
-    Utf8(#[source] std::str::Utf8Error),
 }
 
 impl FjallError {
     pub(super) const fn error_code(&self) -> ErrorCode {
         match self {
-            Self::Fjall(_) | Self::Utf8(_) => ErrorCode::FJALL_ERROR,
+            Self::Fjall(_) => ErrorCode::FJALL_ERROR,
             Self::Details(_) => ErrorCode::EXTRACT_DETAILS,
             Self::Job(_) => ErrorCode::EXTRACT_JOB,
         }
@@ -215,8 +212,8 @@ impl<'a> PathNode<'a> for Created {
     const NAME: &'static [u8] = b"created";
 }
 
-struct HashMapping;
-impl Mapping for HashMapping {
+struct HashCreatedMapping;
+impl Mapping for HashCreatedMapping {
     type Key = Hash;
     type Value = Created;
 }
@@ -240,14 +237,8 @@ impl FjallRepo {
                 details: db.open_partition("details", Default::default())?,
                 migrated_identifiers: db
                     .open_partition("migrated-identifiers", Default::default())?,
-                hash_identifiers: db.open_partition("hash-identifiers", Default::default())?,
-                hash_blurhashes: db.open_partition("hash-blurhashes", Default::default())?,
-                hash_motion_identifiers: db
-                    .open_partition("hash-motion-identifiers", Default::default())?,
                 variant_notifications: NotificationMap::new(),
                 variant_process_map: DashMap::new(),
-                hash_variant_identifiers: db
-                    .open_partition("hash-variant-identifiers", Default::default())?,
                 alias_hashes: BelongsTo::open(&db, "alias-hashes")?,
                 alias_delete_tokens: db
                     .open_partition("alias-delete-tokens", Default::default())?,
@@ -278,11 +269,11 @@ impl FjallRepo {
         limit: usize,
     ) -> Result<HashPage, RepoError> {
         self.op(move |inner| {
-            let mapping = HashMapping.bidirectional(&inner.partition);
+            let created_mapping = HashCreatedMapping.bidirectional(&inner.partition);
 
             let tx = inner.db.read_tx();
 
-            let page_iter = mapping.range_by_value(&tx, page_range);
+            let page_iter = created_mapping.range_by_value(&tx, page_range);
 
             let page_iter = page_iter
                 .rev()
@@ -296,7 +287,7 @@ impl FjallRepo {
 
             let prev = prev_range
                 .and_then(|prev_range| {
-                    mapping
+                    created_mapping
                         .range_by_value(&tx, prev_range)
                         .map(|res| {
                             res.map(|(hash, Created(Timestamp(timestamp, ..)))| OrderedHash {
@@ -554,7 +545,7 @@ impl AliasAccessRepo for FjallRepo {
 
 struct VariantAccessMapping;
 impl Mapping for VariantAccessMapping {
-    type Key = Variant;
+    type Key = HashVariant;
     type Value = Accessed;
 }
 
@@ -570,7 +561,7 @@ impl VariantAccessRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = VariantAccessMapping.bidirectional(&inner.partition);
 
-            let key = Variant(hash, variant);
+            let key = HashVariant(hash, variant);
             let value = Accessed(Timestamp(accessed, key.to_bytes().to_vec()));
 
             let mut tx = inner.db.write_tx();
@@ -593,7 +584,7 @@ impl VariantAccessRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = VariantAccessMapping.bidirectional(&inner.partition);
 
-            let key = Variant(hash, variant);
+            let key = HashVariant(hash, variant);
 
             let tx = inner.db.read_tx();
 
@@ -627,7 +618,7 @@ impl VariantAccessRepo for FjallRepo {
                         res.map(|(k, _)| k)
                             .map_err(FjallError::from)
                             .map_err(RepoError::FjallError)
-                            .map(|Variant(hash, variant)| (hash, variant))
+                            .map(|HashVariant(hash, variant)| (hash, variant))
                     })
             },
             8,
@@ -639,7 +630,7 @@ impl VariantAccessRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = VariantAccessMapping.bidirectional(&inner.partition);
 
-            let key = Variant(hash, variant);
+            let key = HashVariant(hash, variant);
 
             let mut tx = inner.db.write_tx();
 
@@ -1632,22 +1623,136 @@ impl StoreMigrationRepo for FjallRepo {
     }
 }
 
-fn try_into_arc_str(slice: Slice) -> Result<Arc<str>, FjallError> {
-    std::str::from_utf8(&slice[..])
-        .map_err(FjallError::Utf8)
-        .map(String::from)
-        .map(Arc::from)
+struct Identifier(Arc<str>);
+#[derive(Debug, thiserror::Error)]
+#[error("Error parsing identifier")]
+struct IdentifierError;
+impl<'a> PathItem<'a> for Identifier {
+    type Error = IdentifierError;
+
+    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        std::borrow::Cow::Borrowed(self.0.as_bytes())
+    }
+
+    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
+    where
+        Self: Sized + 'a,
+    {
+        let s = std::str::from_utf8(&bytes).map_err(|_| IdentifierError)?;
+
+        Ok(Identifier(Arc::from(String::from(s))))
+    }
+}
+impl<'a> PathNode<'a> for Identifier {
+    const NAME: &'static [u8] = b"identifier";
+}
+
+struct MotionIdentifier(Arc<str>);
+impl<'a> PathItem<'a> for MotionIdentifier {
+    type Error = IdentifierError;
+
+    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        std::borrow::Cow::Borrowed(self.0.as_bytes())
+    }
+
+    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
+    where
+        Self: Sized + 'a,
+    {
+        let s = std::str::from_utf8(&bytes).map_err(|_| IdentifierError)?;
+
+        Ok(MotionIdentifier(Arc::from(String::from(s))))
+    }
+}
+impl<'a> PathNode<'a> for MotionIdentifier {
+    const NAME: &'static [u8] = b"motion-identifier";
+}
+
+struct Blurhash(Arc<str>);
+#[derive(Debug, thiserror::Error)]
+#[error("Error parsing blurhash")]
+struct BlurhashError;
+impl<'a> PathItem<'a> for Blurhash {
+    type Error = BlurhashError;
+
+    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        std::borrow::Cow::Borrowed(self.0.as_bytes())
+    }
+
+    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
+    where
+        Self: Sized + 'a,
+    {
+        let s = std::str::from_utf8(&bytes).map_err(|_| BlurhashError)?;
+
+        Ok(Blurhash(Arc::from(String::from(s))))
+    }
+}
+impl<'a> PathNode<'a> for Blurhash {
+    const NAME: &'static [u8] = b"blurhash";
+}
+
+struct HashIdentifierMapping;
+impl tree::Mapping for HashIdentifierMapping {
+    type Key = Hash;
+    type Value = Identifier;
+}
+
+struct HashMotionIdentifierMapping;
+impl tree::Mapping for HashMotionIdentifierMapping {
+    type Key = Hash;
+    type Value = MotionIdentifier;
+}
+
+struct HashBlurhashMapping;
+impl tree::Mapping for HashBlurhashMapping {
+    type Key = Hash;
+    type Value = Blurhash;
+}
+
+struct HashVariantIdentifierMapping;
+impl tree::Mapping for HashVariantIdentifierMapping {
+    type Key = HashVariant;
+    type Value = Identifier;
+
+    fn key_path(&self, HashVariant(hash, variant): Self::Key) -> Vec<u8> {
+        PathGen
+            .push(hash)
+            .push(Variant(variant))
+            .prefix::<Identifier>()
+            .to_bytes()
+    }
+
+    fn key_prefix(&self, HashVariant(hash, _): Self::Key) -> Vec<u8> {
+        PathGen.push(hash).prefix::<Variant>().to_bytes()
+    }
+
+    fn parse_key_path(key_path_bytes: &[u8]) -> Option<Self::Key> {
+        let parser = PathGen::parser()
+            .push::<Hash>()
+            .push::<Variant>()
+            .prefix::<Identifier>();
+
+        let key_path = parser
+            .parse::<Box<dyn std::error::Error>>(key_path_bytes)
+            .ok()?;
+
+        let (root, Variant(variant)) = key_path.pop().split();
+        let (_root, hash) = root.split();
+
+        Some(HashVariant(hash, variant))
+    }
 }
 
 #[async_trait::async_trait(?Send)]
 impl HashRepo for FjallRepo {
     async fn size(&self) -> Result<u64, RepoError> {
         self.op(|inner| {
-            let mapping = HashMapping.bidirectional(&inner.partition);
+            let created_mapping = HashCreatedMapping.bidirectional(&inner.partition);
 
             let tx = inner.db.read_tx();
 
-            let len = mapping.len(&tx)?;
+            let len = created_mapping.len(&tx)?;
 
             Ok(len as _)
         })
@@ -1656,11 +1761,11 @@ impl HashRepo for FjallRepo {
 
     async fn bound(&self, hash: Hash) -> Result<Option<OrderedHash>, RepoError> {
         self.op(move |inner| {
-            let mapping = HashMapping.bidirectional(&inner.partition);
+            let created_mapping = HashCreatedMapping.bidirectional(&inner.partition);
 
             let tx = inner.db.read_tx();
 
-            let opt = mapping
+            let opt = created_mapping
                 .get(&tx, hash.clone())?
                 .map(|Created(Timestamp(timestamp, ..))| OrderedHash { hash, timestamp });
 
@@ -1718,23 +1823,23 @@ impl HashRepo for FjallRepo {
         identifier: &Arc<str>,
         timestamp: time::OffsetDateTime,
     ) -> Result<Result<(), HashAlreadyExists>, RepoError> {
-        let identifier: fjall::Slice = identifier.as_bytes().to_vec().into();
-
         let created_key = Timestamp(timestamp, hash.to_bytes());
+        let identifier = Identifier(Arc::clone(identifier));
 
         self.op(move |inner| {
-            let mapping = HashMapping.bidirectional(&inner.partition);
+            let created_mapping = HashCreatedMapping.bidirectional(&inner.partition);
+            let identifier_mapping = HashIdentifierMapping.tree(&inner.partition);
 
             let mut tx = inner.db.write_tx();
 
             if let Err(MappingAlreadyExists) =
-                mapping.insert_unique(&mut tx, hash.clone(), Created(created_key))?
+                created_mapping.insert_unique(&mut tx, hash.clone(), Created(created_key))?
             {
                 tx.rollback();
                 return Ok(Err(HashAlreadyExists));
             }
 
-            tx.insert(&inner.hash_identifiers, hash.to_bytes(), identifier);
+            identifier_mapping.insert(&mut tx, hash, identifier);
 
             tx.commit()?;
 
@@ -1744,12 +1849,14 @@ impl HashRepo for FjallRepo {
     }
 
     async fn update_identifier(&self, hash: Hash, identifier: &Arc<str>) -> Result<(), RepoError> {
-        let identifier = identifier.clone();
+        let identifier = Identifier(Arc::clone(identifier));
 
         self.op(move |inner| {
+            let identifier_mapping = HashIdentifierMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            tx.insert(&inner.hash_identifiers, hash.to_fjall_slice(), identifier);
+            identifier_mapping.insert(&mut tx, hash, identifier);
 
             tx.commit()?;
 
@@ -1761,11 +1868,13 @@ impl HashRepo for FjallRepo {
     #[tracing::instrument(level = "trace", skip(self))]
     async fn identifier(&self, hash: Hash) -> Result<Option<Arc<str>>, RepoError> {
         self.op(move |inner| {
+            let identifier_mapping = HashIdentifierMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let opt = tx.get(&inner.hash_identifiers, hash.to_fjall_slice())?;
+            let opt = identifier_mapping.get(&tx, hash)?;
 
-            opt.map(try_into_arc_str).transpose()
+            Ok(opt.map(|Identifier(id)| id))
         })
         .await
     }
@@ -1773,9 +1882,11 @@ impl HashRepo for FjallRepo {
     #[tracing::instrument(level = "trace", skip(self))]
     async fn relate_blurhash(&self, hash: Hash, blurhash: Arc<str>) -> Result<(), RepoError> {
         self.op(move |inner| {
+            let blurhash_mapping = HashBlurhashMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            tx.insert(&inner.hash_blurhashes, hash.to_fjall_slice(), blurhash);
+            blurhash_mapping.insert(&mut tx, hash, Blurhash(blurhash));
 
             tx.commit()?;
 
@@ -1787,11 +1898,13 @@ impl HashRepo for FjallRepo {
     #[tracing::instrument(level = "trace", skip(self))]
     async fn blurhash(&self, hash: Hash) -> Result<Option<Arc<str>>, RepoError> {
         self.op(move |inner| {
+            let blurhash_mapping = HashBlurhashMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let opt = tx.get(&inner.hash_blurhashes, hash.to_fjall_slice())?;
+            let opt = blurhash_mapping.get(&tx, hash)?;
 
-            opt.map(try_into_arc_str).transpose()
+            Ok(opt.map(|Blurhash(bh)| bh))
         })
         .await
     }
@@ -1802,12 +1915,14 @@ impl HashRepo for FjallRepo {
         hash: Hash,
         identifier: &Arc<str>,
     ) -> Result<(), RepoError> {
-        let bytes = identifier.clone();
+        let motion_identifier = MotionIdentifier(Arc::clone(identifier));
 
         self.op(move |inner| {
+            let motion_identifier_mapping = HashMotionIdentifierMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            tx.insert(&inner.hash_motion_identifiers, hash.to_fjall_slice(), bytes);
+            motion_identifier_mapping.insert(&mut tx, hash, motion_identifier);
 
             tx.commit()?;
 
@@ -1819,11 +1934,13 @@ impl HashRepo for FjallRepo {
     #[tracing::instrument(level = "trace", skip(self))]
     async fn motion_identifier(&self, hash: Hash) -> Result<Option<Arc<str>>, RepoError> {
         self.op(move |inner| {
+            let motion_identifier_mapping = HashMotionIdentifierMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let opt = tx.get(&inner.hash_motion_identifiers, hash.to_fjall_slice())?;
+            let opt = motion_identifier_mapping.get(&tx, hash)?;
 
-            opt.map(try_into_arc_str).transpose()
+            Ok(opt.map(|MotionIdentifier(mi)| mi))
         })
         .await
     }
@@ -1831,25 +1948,27 @@ impl HashRepo for FjallRepo {
     #[tracing::instrument(skip(self))]
     async fn cleanup_hash(&self, hash: Hash) -> Result<(), RepoError> {
         self.op(move |inner| {
-            let mapping = HashMapping.bidirectional(&inner.partition);
+            let created_mapping = HashCreatedMapping.bidirectional(&inner.partition);
+            let identifier_mapping = HashIdentifierMapping.tree(&inner.partition);
+            let blurhash_mapping = HashBlurhashMapping.tree(&inner.partition);
+            let motion_identifier_mapping = HashMotionIdentifierMapping.tree(&inner.partition);
+            let variant_identifier_mapping = HashVariantIdentifierMapping.tree(&inner.partition);
 
             let mut tx = inner.db.write_tx();
 
-            let hash_bytes = hash.to_fjall_slice();
-
-            let variant_keys = tx
-                .prefix(&inner.hash_variant_identifiers, hash_bytes.clone())
+            let variant_keys = variant_identifier_mapping
+                .prefix(&mut tx, HashVariant(hash.clone(), String::new()))
                 .filter_map(Result::ok)
                 .map(|(k, _)| k)
                 .collect::<Vec<_>>();
 
-            mapping.remove(&mut tx, hash)?;
-            tx.remove(&inner.hash_identifiers, hash_bytes.clone());
-            tx.remove(&inner.hash_motion_identifiers, hash_bytes.clone());
-            tx.remove(&inner.hash_blurhashes, hash_bytes);
+            created_mapping.remove(&mut tx, hash.clone())?;
+            identifier_mapping.remove(&mut tx, hash.clone());
+            blurhash_mapping.remove(&mut tx, hash.clone());
+            motion_identifier_mapping.remove(&mut tx, hash);
 
             for key in variant_keys {
-                tx.remove(&inner.hash_variant_identifiers, key);
+                variant_identifier_mapping.remove(&mut tx, key);
             }
 
             tx.commit()?;
@@ -1860,21 +1979,8 @@ impl HashRepo for FjallRepo {
     }
 }
 
-fn variant_key(hash: &[u8], variant: &str) -> Slice {
-    let mut bytes = hash.to_vec();
-    bytes.push(b'/');
-    bytes.extend_from_slice(variant.as_bytes());
-    Slice::from(bytes)
-}
-
 fn variant_notification_key(hash: &Hash, variant: &str) -> Arc<str> {
     Arc::from(format!("{}{variant}", hash.to_base64()))
-}
-
-fn variant_from_key(hash: &[u8], key: &[u8]) -> Option<String> {
-    let prefix_len = hash.len() + 1;
-    let variant_bytes = key.get(prefix_len..)?.to_vec();
-    String::from_utf8(variant_bytes).ok()
 }
 
 #[async_trait::async_trait(?Send)]
@@ -1962,20 +2068,20 @@ impl VariantRepo for FjallRepo {
         variant: String,
         identifier: &Arc<str>,
     ) -> Result<Result<(), VariantAlreadyExists>, RepoError> {
-        let hash = hash.to_bytes();
-
-        let key = variant_key(&hash, &variant);
-        let value = identifier.clone();
+        let key = HashVariant(hash, variant);
+        let value = Identifier(Arc::clone(identifier));
 
         self.op(move |inner| {
+            let variant_identifier_mapping = HashVariantIdentifierMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            if tx.contains_key(&inner.hash_variant_identifiers, key.clone())? {
+            if variant_identifier_mapping.contains_key(&mut tx, key.clone())? {
                 tx.rollback();
                 return Ok(Err(VariantAlreadyExists));
             }
 
-            tx.insert(&inner.hash_variant_identifiers, key, value);
+            variant_identifier_mapping.insert(&mut tx, key, value);
 
             tx.commit()?;
 
@@ -1990,16 +2096,14 @@ impl VariantRepo for FjallRepo {
         hash: Hash,
         variant: String,
     ) -> Result<Option<Arc<str>>, RepoError> {
-        let hash = hash.to_bytes();
-
-        let key = variant_key(&hash, &variant);
-
         self.op(move |inner| {
+            let mapping = HashVariantIdentifierMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let opt = tx.get(&inner.hash_variant_identifiers, key)?;
+            let opt = mapping.get(&tx, HashVariant(hash, variant))?;
 
-            opt.map(try_into_arc_str).transpose()
+            Ok(opt.map(|Identifier(id)| id))
         })
         .await
     }
@@ -2007,24 +2111,14 @@ impl VariantRepo for FjallRepo {
     #[tracing::instrument(level = "debug", skip(self))]
     async fn variants(&self, hash: Hash) -> Result<Vec<(String, Arc<str>)>, RepoError> {
         self.op(move |inner| {
+            let mapping = HashVariantIdentifierMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let hash = hash.to_fjall_slice();
-
-            let v = tx
-                .prefix(&inner.hash_variant_identifiers, hash.clone())
+            let v = mapping
+                .read_prefix(&tx, HashVariant(hash, String::new()))
                 .filter_map(Result::ok)
-                .filter_map(|(key, slice)| {
-                    let identifier = try_into_arc_str(slice).ok();
-
-                    let variant = variant_from_key(&hash, &key);
-
-                    if variant.is_none() {
-                        tracing::warn!("Skipping a variant: {}", String::from_utf8_lossy(&key));
-                    }
-
-                    Some((variant?, identifier?))
-                })
+                .map(|(HashVariant(_, variant), Identifier(identifier))| (variant, identifier))
                 .collect::<Vec<_>>();
 
             Ok(v)
@@ -2035,12 +2129,11 @@ impl VariantRepo for FjallRepo {
     #[tracing::instrument(level = "trace", skip(self))]
     async fn remove_variant(&self, hash: Hash, variant: String) -> Result<(), RepoError> {
         self.op(move |inner| {
+            let mapping = HashVariantIdentifierMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            tx.remove(
-                &inner.hash_variant_identifiers,
-                variant_key(&hash.to_bytes(), &variant),
-            );
+            mapping.remove(&mut tx, HashVariant(hash, variant));
 
             tx.commit()?;
 
