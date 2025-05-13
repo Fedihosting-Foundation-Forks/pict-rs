@@ -22,7 +22,7 @@ struct Upload {
 
 #[test]
 fn can_upload_and_download_file() {
-    let address = "127.0.0.1:8090";
+    let address = "127.0.0.1:9500";
 
     let config = pict_rs_test_config(address);
 
@@ -91,7 +91,7 @@ fn can_upload_and_download_file() {
 
 #[test]
 fn fjall_can_upload_and_download_file() {
-    let address = "127.0.0.1:8091";
+    let address = "127.0.0.1:9501";
 
     let config = pict_rs_fjall_config(address);
 

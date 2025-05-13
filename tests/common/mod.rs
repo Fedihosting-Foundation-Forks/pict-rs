@@ -63,7 +63,8 @@ pub fn pict_rs_test_config(address: &str) -> serde_json::Value {
     serde_json::json!({
          "server": {
              "address": address,
-             "temporary_directory": format!("{directory}/tmp")
+             "temporary_directory": format!("{directory}/tmp"),
+             "api_key": "api-key"
          },
          "repo": {
              "type": "sled",
@@ -83,7 +84,8 @@ pub fn pict_rs_fjall_config(address: &str) -> serde_json::Value {
     serde_json::json!({
          "server": {
              "address": address,
-             "temporary_directory": format!("{directory}/tmp")
+             "temporary_directory": format!("{directory}/tmp"),
+             "api_key": "api-key"
          },
          "repo": {
              "type": "fjall",
