@@ -1,4 +1,4 @@
-use path_gen::{PathField, PathItem};
+use path_gen::{PathField, PathItem, PathNode};
 
 use crate::repo::Hash;
 
@@ -47,3 +47,6 @@ impl<'a> PathItem<'a> for Variant {
 }
 
 impl<'a> PathField<'a> for Variant {}
+impl<'a> PathNode<'a> for Variant {
+    const NAME: &'static [u8] = b"variant";
+}

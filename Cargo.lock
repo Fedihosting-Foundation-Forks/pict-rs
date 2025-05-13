@@ -1150,7 +1150,7 @@ dependencies = [
 [[package]]
 name = "flee"
 version = "0.1.0"
-source = "git+https://git.asonix.dog/asonix/path-gen#d05296b605d9925385274ff01a2a107996e7a6bb"
+source = "git+https://git.asonix.dog/asonix/path-gen#3ab710e1aebc2ca3ec5b8e1a7e1def5cd5a12b9d"
 
 [[package]]
 name = "fnv"
@@ -2368,7 +2368,7 @@ dependencies = [
 [[package]]
 name = "path-gen"
 version = "0.1.0"
-source = "git+https://git.asonix.dog/asonix/path-gen#d05296b605d9925385274ff01a2a107996e7a6bb"
+source = "git+https://git.asonix.dog/asonix/path-gen#3ab710e1aebc2ca3ec5b8e1a7e1def5cd5a12b9d"
 dependencies = [
  "flee",
 ]
