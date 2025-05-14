@@ -95,14 +95,6 @@ impl Hash {
         Self::from_bytes(&ivec)
     }
 
-    pub(super) fn to_fjall_slice(&self) -> fjall::Slice {
-        fjall::Slice::from(self.to_bytes())
-    }
-
-    pub(super) fn from_fjall_slice(slice: fjall::Slice) -> Option<Self> {
-        Self::from_bytes(&slice)
-    }
-
     pub(super) fn from_bytes(bytes: &[u8]) -> Option<Self> {
         if bytes.len() != 32 + 6 + 1 {
             return None;

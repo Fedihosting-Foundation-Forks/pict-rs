@@ -82,6 +82,19 @@ impl<'a, M> Tree<'a, M> {
         Ok(opt.and_then(|slice| M::Value::parse(Cow::Owned(slice.to_vec())).ok()))
     }
 
+    pub(super) fn write_get(
+        &self,
+        transaction: &mut WriteTransaction,
+        key: M::Key,
+    ) -> fjall::Result<Option<M::Value>>
+    where
+        M: Mapping,
+    {
+        let opt = transaction.get(self.partition, self.mapping.key_path(key))?;
+
+        Ok(opt.and_then(|slice| M::Value::parse(Cow::Owned(slice.to_vec())).ok()))
+    }
+
     pub(super) fn remove(&self, transaction: &mut WriteTransaction, key: M::Key)
     where
         M: Mapping,

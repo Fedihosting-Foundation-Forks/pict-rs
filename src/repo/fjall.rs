@@ -5,10 +5,7 @@ use crate::{
     stream::from_unsend_iterator,
 };
 use dashmap::DashMap;
-use fjall::{
-    Config, ReadTransaction, Slice, TransactionalKeyspace, TransactionalPartitionHandle,
-    WriteTransaction,
-};
+use fjall::{Config, Slice, TransactionalKeyspace, TransactionalPartitionHandle};
 use futures_core::stream::LocalBoxStream;
 use path_gen::{PathField, PathGen, PathItem, PathNode};
 use std::{
@@ -34,6 +31,7 @@ use super::{
 
 mod alias;
 mod bidirectional_mapping;
+mod delete_token;
 mod hash;
 mod hash_variant;
 mod job_key;
@@ -63,17 +61,9 @@ struct FjallInner {
     migrated_identifiers: TransactionalPartitionHandle,
     variant_notifications: NotificationMap,
     variant_process_map: DashMap<(Hash, String), time::OffsetDateTime>,
-    alias_hashes: BelongsTo,
-    alias_delete_tokens: TransactionalPartitionHandle,
     healthz: TransactionalPartitionHandle,
     healthz_count: Arc<AtomicU64>,
     db: TransactionalKeyspace,
-}
-
-#[derive(Clone)]
-struct BelongsTo {
-    forward: TransactionalPartitionHandle,
-    inverse: TransactionalPartitionHandle,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -95,99 +85,6 @@ impl FjallError {
             Self::Details(_) => ErrorCode::EXTRACT_DETAILS,
             Self::Job(_) => ErrorCode::EXTRACT_JOB,
         }
-    }
-}
-
-impl BelongsTo {
-    fn open(db: &TransactionalKeyspace, name: &str) -> Result<Self, fjall::Error> {
-        let forward_name = format!("{name}-forward");
-        let inverse_name = format!("{name}-inverse");
-
-        let forward = db.open_partition(&forward_name, Default::default())?;
-        let inverse = db.open_partition(&inverse_name, Default::default())?;
-
-        Ok(Self { forward, inverse })
-    }
-
-    fn add_unique_mapping<K, V>(
-        &self,
-        transaction: &mut WriteTransaction,
-        key: K,
-        value: V,
-    ) -> Result<Result<(), MappingAlreadyExists>, fjall::Error>
-    where
-        K: Into<Slice>,
-        V: Into<Slice>,
-    {
-        let key = key.into();
-        let value = value.into();
-
-        let prev = transaction.fetch_update(&self.forward, key.clone(), |old_value| {
-            if old_value.is_some() {
-                old_value.cloned()
-            } else {
-                Some(value.clone())
-            }
-        })?;
-
-        if prev.is_some() {
-            Ok(Err(MappingAlreadyExists))
-        } else {
-            let mut inverse_key = value.to_vec();
-            inverse_key.extend_from_slice(&key[..]);
-
-            transaction.insert(&self.inverse, inverse_key, key);
-
-            Ok(Ok(()))
-        }
-    }
-
-    fn get_value<K>(
-        &self,
-        transaction: &ReadTransaction,
-        key: K,
-    ) -> Result<Option<Slice>, fjall::Error>
-    where
-        K: AsRef<[u8]>,
-    {
-        transaction.get(&self.forward, key)
-    }
-
-    fn remove_mapping<K>(
-        &self,
-        transaction: &mut WriteTransaction,
-        key: K,
-    ) -> Result<(), fjall::Error>
-    where
-        K: Into<Slice>,
-    {
-        let key = key.into();
-
-        if let Some(value) = transaction.get(&self.forward, key.clone())? {
-            let mut inverse_key = value.to_vec();
-            inverse_key.extend_from_slice(&value[..]);
-
-            transaction.remove(&self.forward, key);
-            transaction.remove(&self.inverse, inverse_key);
-        }
-
-        Ok(())
-    }
-
-    fn get_keys<V>(
-        &self,
-        transaction: &ReadTransaction,
-        value: V,
-    ) -> impl DoubleEndedIterator<Item = Slice> + 'static
-    where
-        V: Into<Slice>,
-    {
-        let value = value.into();
-
-        transaction
-            .prefix(&self.inverse, value)
-            .filter_map(Result::ok)
-            .map(|(_, k)| k)
     }
 }
 
@@ -239,9 +136,6 @@ impl FjallRepo {
                     .open_partition("migrated-identifiers", Default::default())?,
                 variant_notifications: NotificationMap::new(),
                 variant_process_map: DashMap::new(),
-                alias_hashes: BelongsTo::open(&db, "alias-hashes")?,
-                alias_delete_tokens: db
-                    .open_partition("alias-delete-tokens", Default::default())?,
                 healthz: db.open_partition("healthz", Default::default())?,
                 healthz_count: Arc::new(AtomicU64::new(0)),
                 db,
@@ -2143,6 +2037,117 @@ impl VariantRepo for FjallRepo {
     }
 }
 
+struct HashAlias(Hash, Alias);
+#[derive(Debug, thiserror::Error)]
+#[error("Error parsing HashAlias")]
+struct HashAliasError;
+
+impl<'a> PathItem<'a> for HashAlias {
+    type Error = HashAliasError;
+
+    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        let hash_bytes = self.0.to_bytes();
+        let alias_bytes = self.1.to_bytes();
+
+        let hash_len = hash_bytes.len() as u64;
+
+        let mut bytes = hash_len.to_be_bytes().to_vec();
+        bytes.extend(hash_bytes);
+        bytes.extend(alias_bytes);
+
+        std::borrow::Cow::Owned(bytes)
+    }
+
+    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
+    where
+        Self: Sized + 'a,
+    {
+        let len_bytes = bytes[0..8].try_into().map_err(|_| HashAliasError)?;
+        let len = u64::from_be_bytes(len_bytes) as usize;
+
+        let bytes = &bytes[8..];
+
+        let hash = Hash::from_bytes(&bytes[..len]).ok_or(HashAliasError)?;
+
+        let alias = Alias::from_slice(&bytes[len..]).ok_or(HashAliasError)?;
+
+        Ok(Self(hash, alias))
+    }
+}
+impl<'a> PathNode<'a> for HashAlias {
+    const NAME: &'static [u8] = b"hash-alias";
+}
+
+struct Empty;
+#[derive(Debug, thiserror::Error)]
+#[error("Nonempty buffer")]
+struct EmptyError;
+
+impl<'a> PathItem<'a> for Empty {
+    type Error = EmptyError;
+
+    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        std::borrow::Cow::Borrowed(&[])
+    }
+
+    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
+    where
+        Self: Sized + 'a,
+    {
+        if bytes.is_empty() {
+            Ok(Empty)
+        } else {
+            Err(EmptyError)
+        }
+    }
+}
+impl<'a> PathNode<'a> for Empty {
+    const NAME: &'static [u8] = b"empty";
+}
+
+struct AliasHashMapping;
+impl tree::Mapping for AliasHashMapping {
+    type Key = Alias;
+    type Value = Hash;
+}
+
+struct HashAliasMapping;
+impl tree::Mapping for HashAliasMapping {
+    type Key = HashAlias;
+    type Value = Empty;
+
+    fn key_path(&self, HashAlias(hash, alias): Self::Key) -> Vec<u8> {
+        PathGen.push(hash).push(alias).prefix::<Empty>().to_bytes()
+    }
+
+    fn key_prefix(&self, HashAlias(hash, _alias): Self::Key) -> Vec<u8> {
+        PathGen.push(hash).prefix::<Alias>().to_bytes()
+    }
+
+    fn parse_key_path(key_path_bytes: &[u8]) -> Option<Self::Key> {
+        let parser = PathGen::parser()
+            .push::<Hash>()
+            .push::<Alias>()
+            .prefix::<Empty>();
+
+        let key_path = parser
+            .parse::<Box<dyn std::error::Error>>(key_path_bytes)
+            .ok()?;
+
+        let (root, alias) = key_path.pop().split();
+
+        let (_root, hash) = root.split();
+
+        Some(HashAlias(hash, alias))
+    }
+}
+
+struct AliasDeleteTokenMapping;
+impl tree::Mapping for AliasDeleteTokenMapping {
+    type Key = Alias;
+    type Value = DeleteToken;
+}
+
 #[async_trait::async_trait(?Send)]
 impl AliasRepo for FjallRepo {
     #[tracing::instrument(level = "trace", skip(self))]
@@ -2152,23 +2157,24 @@ impl AliasRepo for FjallRepo {
         delete_token: &DeleteToken,
         hash: Hash,
     ) -> Result<Result<(), AliasAlreadyExists>, RepoError> {
-        let hash = hash.to_fjall_slice();
-        let alias: Slice = alias.to_bytes().into();
-        let delete_token: Slice = delete_token.to_bytes().into();
+        let alias = alias.clone();
+        let delete_token = delete_token.clone();
 
         self.op(move |inner| {
+            let delete_token_mapping = AliasDeleteTokenMapping.tree(&inner.partition);
+            let alias_hash_mapping = AliasHashMapping.tree(&inner.partition);
+            let hash_alias_mapping = HashAliasMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            if let Err(MappingAlreadyExists) =
-                inner
-                    .alias_hashes
-                    .add_unique_mapping(&mut tx, alias.clone(), hash)?
-            {
+            if alias_hash_mapping.contains_key(&mut tx, alias.clone())? {
                 tx.rollback();
                 return Ok(Err(AliasAlreadyExists));
             }
 
-            tx.insert(&inner.alias_delete_tokens, alias, delete_token);
+            alias_hash_mapping.insert(&mut tx, alias.clone(), hash.clone());
+            hash_alias_mapping.insert(&mut tx, HashAlias(hash, alias.clone()), Empty);
+            delete_token_mapping.insert(&mut tx, alias, delete_token);
 
             tx.commit()?;
 
@@ -2179,34 +2185,32 @@ impl AliasRepo for FjallRepo {
 
     #[tracing::instrument(level = "trace", skip(self))]
     async fn delete_token(&self, alias: &Alias) -> Result<Option<DeleteToken>, RepoError> {
-        let key = alias.to_bytes();
+        let alias = alias.clone();
 
         self.op(move |inner| {
+            let delete_token_mapping = AliasDeleteTokenMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let Some(slice) = tx.get(&inner.alias_delete_tokens, key)? else {
-                return Ok(None);
-            };
+            let opt = delete_token_mapping.get(&tx, alias)?;
 
-            let Some(token) = DeleteToken::from_slice(&slice) else {
-                return Ok(None);
-            };
-
-            Ok(Some(token))
+            Ok(opt)
         })
         .await
     }
 
     #[tracing::instrument(level = "trace", skip(self))]
     async fn hash(&self, alias: &Alias) -> Result<Option<Hash>, RepoError> {
-        let key = alias.to_bytes();
+        let alias = alias.clone();
 
         self.op(move |inner| {
+            let mapping = AliasHashMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let opt = inner.alias_hashes.get_value(&tx, key)?;
+            let opt = mapping.get(&tx, alias)?;
 
-            Ok(opt.and_then(Hash::from_fjall_slice))
+            Ok(opt)
         })
         .await
     }
@@ -2214,13 +2218,15 @@ impl AliasRepo for FjallRepo {
     #[tracing::instrument(skip_all)]
     async fn aliases_for_hash(&self, hash: Hash) -> Result<Vec<Alias>, RepoError> {
         self.op(move |inner| {
+            let hash_alias_mapping = HashAliasMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let v = inner
-                .alias_hashes
-                .get_keys(&tx, hash.to_fjall_slice())
-                .filter_map(|alias_slice| Alias::from_slice(&alias_slice))
-                .collect::<Vec<_>>();
+            let v = hash_alias_mapping
+                .read_prefix(&tx, HashAlias(hash, Alias::generate(".whatevs".into())))
+                .filter_map(Result::ok)
+                .map(|(HashAlias(_hash, alias), Empty)| alias)
+                .collect();
 
             Ok(v)
         })
@@ -2229,14 +2235,21 @@ impl AliasRepo for FjallRepo {
 
     #[tracing::instrument(skip(self))]
     async fn cleanup_alias(&self, alias: &Alias) -> Result<(), RepoError> {
-        let alias: Slice = alias.to_bytes().into();
+        let alias = alias.clone();
 
         self.op(move |inner| {
+            let hash_alias_mapping = HashAliasMapping.tree(&inner.partition);
+            let alias_hash_mapping = AliasHashMapping.tree(&inner.partition);
+            let delete_token_mapping = AliasDeleteTokenMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            inner.alias_hashes.remove_mapping(&mut tx, alias.clone())?;
+            if let Some(hash) = alias_hash_mapping.write_get(&mut tx, alias.clone())? {
+                alias_hash_mapping.remove(&mut tx, alias.clone());
+                hash_alias_mapping.remove(&mut tx, HashAlias(hash, alias.clone()));
+            }
 
-            tx.remove(&inner.alias_delete_tokens, alias);
+            delete_token_mapping.remove(&mut tx, alias);
 
             tx.commit()?;
 
