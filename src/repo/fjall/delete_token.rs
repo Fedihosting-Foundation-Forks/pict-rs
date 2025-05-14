@@ -1,4 +1,5 @@
-use path_gen::{PathField, PathItem, PathNode};
+use path_gen::{PathItem, PathNode};
+use std::borrow::Cow;
 
 use crate::repo::DeleteToken;
 
@@ -9,19 +10,18 @@ pub(crate) struct DeleteTokenError;
 impl<'a> PathItem<'a> for DeleteToken {
     type Error = DeleteTokenError;
 
-    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
+    fn parse(bytes: Cow<'a, [u8]>) -> Result<Self, Self::Error>
     where
         Self: Sized + 'a,
     {
         Self::from_slice(&bytes).ok_or(DeleteTokenError)
     }
 
-    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-        std::borrow::Cow::Owned(self.to_bytes())
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        Cow::Owned(self.to_bytes())
     }
 }
 
-impl<'a> PathField<'a> for DeleteToken {}
 impl<'a> PathNode<'a> for DeleteToken {
     const NAME: &'static [u8] = b"delete-token";
 }

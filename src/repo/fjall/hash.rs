@@ -1,4 +1,5 @@
-use path_gen::{PathField, PathItem, PathNode};
+use path_gen::{PathItem, PathNode};
+use std::borrow::Cow;
 
 use crate::repo::Hash;
 
@@ -9,11 +10,11 @@ pub(crate) struct HashError;
 impl<'a> PathItem<'a> for Hash {
     type Error = HashError;
 
-    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-        std::borrow::Cow::Owned(self.to_bytes())
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        Cow::Owned(self.to_bytes())
     }
 
-    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
+    fn parse(bytes: Cow<'a, [u8]>) -> Result<Self, Self::Error>
     where
         Self: Sized + 'a,
     {
@@ -21,7 +22,6 @@ impl<'a> PathItem<'a> for Hash {
     }
 }
 
-impl<'a> PathField<'a> for Hash {}
 impl<'a> PathNode<'a> for Hash {
     const NAME: &'static [u8] = b"hash";
 }

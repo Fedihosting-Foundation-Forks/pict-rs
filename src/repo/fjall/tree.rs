@@ -1,7 +1,6 @@
-use std::borrow::Cow;
-
 use fjall::{ReadTransaction, TransactionalPartitionHandle, WriteTransaction};
 use path_gen::{PathGen, PathItem, PathNode};
+use std::borrow::Cow;
 
 pub(super) struct Tree<'a, M> {
     partition: &'a TransactionalPartitionHandle,
@@ -115,8 +114,7 @@ impl<'a, M> Tree<'a, M> {
             .filter_map(|res| {
                 res.map(|(key_slice, value_slice)| {
                     let key = M::parse_key_path(&key_slice)?;
-                    let value =
-                        M::Value::parse(std::borrow::Cow::Owned(value_slice.to_vec())).ok()?;
+                    let value = M::Value::parse(Cow::Owned(value_slice.to_vec())).ok()?;
 
                     Some((key, value))
                 })
@@ -137,8 +135,7 @@ impl<'a, M> Tree<'a, M> {
             .filter_map(|res| {
                 res.map(|(key_slice, value_slice)| {
                     let key = M::parse_key_path(&key_slice)?;
-                    let value =
-                        M::Value::parse(std::borrow::Cow::Owned(value_slice.to_vec())).ok()?;
+                    let value = M::Value::parse(Cow::Owned(value_slice.to_vec())).ok()?;
 
                     Some((key, value))
                 })
