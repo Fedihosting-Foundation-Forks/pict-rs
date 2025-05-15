@@ -1,11 +1,15 @@
 use std::{borrow::Cow, ops::Bound};
 
-use crate::path_gen::{PathGen, PathItem, PathNode};
+use crate::path_gen::{DeconstructError, PathGen, PathItem, PathNode};
 use fjall::{ReadTransaction, Slice, TransactionalPartitionHandle, WriteTransaction};
 
 pub(super) struct MappingAlreadyExists;
 
 pub(super) trait Mapping {
+    type Error: From<DeconstructError>
+        + for<'k> From<<Self::Key as PathItem<'k>>::Error>
+        + for<'v> From<<Self::Value as PathItem<'v>>::Error>;
+
     type Key: for<'k> PathNode<'k>;
     type Value: for<'v> PathNode<'v>;
 
@@ -18,18 +22,16 @@ pub(super) trait Mapping {
     fn value_path(&self, value: Self::Value) -> Vec<u8> {
         PathGen.push(value).prefix::<Self::Key>().to_bytes()
     }
-    fn value_from_path(value_path: &[u8]) -> Option<Self::Value> {
+    fn value_from_path(value_path: &[u8]) -> Result<Self::Value, Self::Error> {
         let parser = PathGen::parser()
             .push::<Self::Value>()
             .prefix::<Self::Key>();
 
-        let path = parser
-            .parse::<Box<dyn std::error::Error>>(value_path)
-            .ok()?;
+        let path = parser.parse::<Self::Error>(value_path)?;
 
         let (_root, value) = path.pop().split();
 
-        Some(value)
+        Ok(value)
     }
 
     fn bidirectional(self, partition: &TransactionalPartitionHandle) -> Bidirectional<'_, Self>
@@ -151,7 +153,7 @@ impl<'a, M> Bidirectional<'a, M> {
             .filter_map(|res| {
                 res.map(|(value_path_slice, key)| {
                     let key = M::Key::parse(Cow::Borrowed(&key)).ok()?;
-                    let value = M::value_from_path(&value_path_slice)?;
+                    let value = M::value_from_path(&value_path_slice).ok()?;
 
                     Some((key, value))
                 })

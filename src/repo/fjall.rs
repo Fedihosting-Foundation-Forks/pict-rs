@@ -2,7 +2,7 @@ use crate::{
     details::DetailsInner,
     error_code::{ErrorCode, OwnedErrorCode},
     future::WithPollTimer,
-    path_gen::{PathGen, PathItem},
+    path_gen::{DeconstructError, PathGen, PathItem},
     serde_str::Serde,
     stream::from_unsend_iterator,
 };
@@ -99,6 +99,9 @@ pub(crate) enum FjallError {
     #[error("Error in fjall")]
     Fjall(#[from] fjall::Error),
 
+    #[error("Invalid key path")]
+    Deconstruct(#[from] DeconstructError),
+
     #[error("Invalid alias")]
     Alias,
 
@@ -163,10 +166,17 @@ pub(crate) enum FjallError {
     Variant(#[source] Utf8Error),
 }
 
+impl From<std::convert::Infallible> for FjallError {
+    fn from(value: std::convert::Infallible) -> Self {
+        match value {}
+    }
+}
+
 impl FjallError {
     pub(super) const fn error_code(&self) -> ErrorCode {
         match self {
             Self::Fjall(_)
+            | Self::Deconstruct(_)
             | Self::Alias
             | Self::Blurhash(_)
             | Self::DeleteToken
@@ -196,6 +206,7 @@ type HashBounds = (std::ops::Bound<Created>, std::ops::Bound<Created>);
 
 struct HashCreatedMapping;
 impl Mapping for HashCreatedMapping {
+    type Error = FjallError;
     type Key = Hash;
     type Value = Created;
 }
@@ -307,6 +318,7 @@ impl BaseRepo for FjallRepo {}
 
 struct HealthzMapping;
 impl tree::Mapping for HealthzMapping {
+    type Error = FjallError;
     type Key = HealthzKey;
     type Value = Healthz;
 
@@ -318,13 +330,12 @@ impl tree::Mapping for HealthzMapping {
         PathGen.prefix::<Healthz>().to_bytes()
     }
 
-    fn parse_key_path(key_path_bytes: &[u8]) -> Option<Self::Key> {
+    fn parse_key_path(key_path_bytes: &[u8]) -> Result<Self::Key, Self::Error> {
         PathGen::parser()
-            .prefix::<Healthz>()
-            .parse::<Box<dyn std::error::Error>>(key_path_bytes)
-            .ok()?;
+            .prefix::<Self::Value>()
+            .parse::<Self::Error>(key_path_bytes)?;
 
-        Some(HealthzKey)
+        Ok(HealthzKey)
     }
 }
 
@@ -350,6 +361,7 @@ impl FullRepo for FjallRepo {
 struct ProxyMapping;
 
 impl Mapping for ProxyMapping {
+    type Error = FjallError;
     type Key = Proxy;
     type Value = Alias;
 }
@@ -409,6 +421,7 @@ impl ProxyRepo for FjallRepo {
 
 struct AliasAccessMapping;
 impl Mapping for AliasAccessMapping {
+    type Error = FjallError;
     type Key = Alias;
     type Value = Accessed;
 }
@@ -498,6 +511,7 @@ impl AliasAccessRepo for FjallRepo {
 
 struct VariantAccessMapping;
 impl Mapping for VariantAccessMapping {
+    type Error = FjallError;
     type Key = HashVariant;
     type Value = Accessed;
 }
@@ -635,6 +649,7 @@ impl From<InnerUploadResult> for UploadResult {
 
 struct UploadMapping;
 impl tree::Mapping for UploadMapping {
+    type Error = FjallError;
     type Key = UploadId;
     type Value = UploadValue;
 }
@@ -740,6 +755,7 @@ impl UploadRepo for FjallRepo {
 
 struct QueueMapping;
 impl Mapping for QueueMapping {
+    type Error = FjallError;
     type Key = UniqueJob;
     type Value = QueueJobKey;
 
@@ -753,25 +769,24 @@ impl Mapping for QueueMapping {
             .to_bytes()
     }
 
-    fn value_from_path(value_path: &[u8]) -> Option<Self::Value> {
+    fn value_from_path(value_path: &[u8]) -> Result<Self::Value, Self::Error> {
         let parser = PathGen::parser()
             .push::<Queue>()
             .push::<JobId>()
             .prefix::<Self::Value>();
 
-        let path = parser
-            .parse::<Box<dyn std::error::Error>>(value_path)
-            .ok()?;
+        let path = parser.parse::<Self::Error>(value_path)?;
 
         let (root, job_id) = path.pop().split();
         let (_root, Queue(queue_name)) = root.split();
 
-        Some(QueueJobKey::owned(queue_name.into_owned(), job_id))
+        Ok(QueueJobKey::owned(queue_name.into_owned(), job_id))
     }
 }
 
 struct JobMapping;
 impl tree::Mapping for JobMapping {
+    type Error = FjallError;
     type Key = QueueJobKey;
     type Value = Job;
 
@@ -787,25 +802,24 @@ impl tree::Mapping for JobMapping {
         PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
     }
 
-    fn parse_key_path(value_path: &[u8]) -> Option<Self::Key> {
+    fn parse_key_path(value_path: &[u8]) -> Result<Self::Key, Self::Error> {
         let parser = PathGen::parser()
             .push::<Queue>()
             .push::<JobId>()
             .prefix::<Self::Value>();
 
-        let path = parser
-            .parse::<Box<dyn std::error::Error>>(value_path)
-            .ok()?;
+        let path = parser.parse::<Self::Error>(value_path)?;
 
         let (root, job_id) = path.pop().split();
         let (_root, Queue(queue_name)) = root.split();
 
-        Some(QueueJobKey::owned(queue_name.into_owned(), job_id))
+        Ok(QueueJobKey::owned(queue_name.into_owned(), job_id))
     }
 }
 
 struct JobStateMapping;
 impl tree::Mapping for JobStateMapping {
+    type Error = FjallError;
     type Key = QueueJobKey;
     type Value = JobState;
 
@@ -821,25 +835,24 @@ impl tree::Mapping for JobStateMapping {
         PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
     }
 
-    fn parse_key_path(value_path: &[u8]) -> Option<Self::Key> {
+    fn parse_key_path(value_path: &[u8]) -> Result<Self::Key, Self::Error> {
         let parser = PathGen::parser()
             .push::<Queue>()
             .push::<JobId>()
             .prefix::<Self::Value>();
 
-        let path = parser
-            .parse::<Box<dyn std::error::Error>>(value_path)
-            .ok()?;
+        let path = parser.parse::<Self::Error>(value_path)?;
 
         let (root, job_id) = path.pop().split();
         let (_root, Queue(queue_name)) = root.split();
 
-        Some(QueueJobKey::owned(queue_name.into_owned(), job_id))
+        Ok(QueueJobKey::owned(queue_name.into_owned(), job_id))
     }
 }
 
 struct JobRetryMapping;
 impl tree::Mapping for JobRetryMapping {
+    type Error = FjallError;
     type Key = QueueJobKey;
     type Value = RetryCount;
 
@@ -855,20 +868,18 @@ impl tree::Mapping for JobRetryMapping {
         PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
     }
 
-    fn parse_key_path(value_path: &[u8]) -> Option<Self::Key> {
+    fn parse_key_path(value_path: &[u8]) -> Result<Self::Key, Self::Error> {
         let parser = PathGen::parser()
             .push::<Queue>()
             .push::<JobId>()
             .prefix::<Self::Value>();
 
-        let path = parser
-            .parse::<Box<dyn std::error::Error>>(value_path)
-            .ok()?;
+        let path = parser.parse::<Self::Error>(value_path)?;
 
         let (root, job_id) = path.pop().split();
         let (_root, Queue(queue_name)) = root.split();
 
-        Some(QueueJobKey::owned(queue_name.into_owned(), job_id))
+        Ok(QueueJobKey::owned(queue_name.into_owned(), job_id))
     }
 }
 
@@ -1137,6 +1148,7 @@ impl SettingsRepo for FjallRepo {
 
 struct IdentifierDetailsMapping;
 impl tree::Mapping for IdentifierDetailsMapping {
+    type Error = FjallError;
     type Key = Identifier;
     type Value = DetailsInner;
 }
@@ -1203,6 +1215,7 @@ impl DetailsRepo for FjallRepo {
 
 struct MigratedIdentifierMapping;
 impl tree::Mapping for MigratedIdentifierMapping {
+    type Error = FjallError;
     type Key = MigratedIdentifier;
     type Value = Identifier;
 }
@@ -1296,24 +1309,28 @@ impl StoreMigrationRepo for FjallRepo {
 
 struct HashIdentifierMapping;
 impl tree::Mapping for HashIdentifierMapping {
+    type Error = FjallError;
     type Key = Hash;
     type Value = Identifier;
 }
 
 struct HashMotionIdentifierMapping;
 impl tree::Mapping for HashMotionIdentifierMapping {
+    type Error = FjallError;
     type Key = Hash;
     type Value = MotionIdentifier;
 }
 
 struct HashBlurhashMapping;
 impl tree::Mapping for HashBlurhashMapping {
+    type Error = FjallError;
     type Key = Hash;
     type Value = Blurhash;
 }
 
 struct HashVariantIdentifierMapping;
 impl tree::Mapping for HashVariantIdentifierMapping {
+    type Error = FjallError;
     type Key = HashVariant;
     type Value = Identifier;
 
@@ -1329,20 +1346,18 @@ impl tree::Mapping for HashVariantIdentifierMapping {
         PathGen.push(hash).prefix::<Variant>().to_bytes()
     }
 
-    fn parse_key_path(key_path_bytes: &[u8]) -> Option<Self::Key> {
+    fn parse_key_path(key_path_bytes: &[u8]) -> Result<Self::Key, Self::Error> {
         let parser = PathGen::parser()
             .push::<Hash>()
             .push::<Variant>()
-            .prefix::<Identifier>();
+            .prefix::<Self::Value>();
 
-        let key_path = parser
-            .parse::<Box<dyn std::error::Error>>(key_path_bytes)
-            .ok()?;
+        let key_path = parser.parse::<Self::Error>(key_path_bytes)?;
 
         let (root, Variant(variant)) = key_path.pop().split();
         let (_root, hash) = root.split();
 
-        Some(HashVariant(hash, variant))
+        Ok(HashVariant(hash, variant))
     }
 }
 
@@ -1747,12 +1762,14 @@ impl VariantRepo for FjallRepo {
 
 struct AliasHashMapping;
 impl tree::Mapping for AliasHashMapping {
+    type Error = FjallError;
     type Key = Alias;
     type Value = Hash;
 }
 
 struct HashAliasMapping;
 impl tree::Mapping for HashAliasMapping {
+    type Error = FjallError;
     type Key = HashAlias;
     type Value = Empty;
 
@@ -1764,26 +1781,25 @@ impl tree::Mapping for HashAliasMapping {
         PathGen.push(hash).prefix::<Alias>().to_bytes()
     }
 
-    fn parse_key_path(key_path_bytes: &[u8]) -> Option<Self::Key> {
+    fn parse_key_path(key_path_bytes: &[u8]) -> Result<Self::Key, Self::Error> {
         let parser = PathGen::parser()
             .push::<Hash>()
             .push::<Alias>()
-            .prefix::<Empty>();
+            .prefix::<Self::Value>();
 
-        let key_path = parser
-            .parse::<Box<dyn std::error::Error>>(key_path_bytes)
-            .ok()?;
+        let key_path = parser.parse::<Self::Error>(key_path_bytes)?;
 
         let (root, alias) = key_path.pop().split();
 
         let (_root, hash) = root.split();
 
-        Some(HashAlias(hash, alias))
+        Ok(HashAlias(hash, alias))
     }
 }
 
 struct AliasDeleteTokenMapping;
 impl tree::Mapping for AliasDeleteTokenMapping {
+    type Error = FjallError;
     type Key = Alias;
     type Value = DeleteToken;
 }

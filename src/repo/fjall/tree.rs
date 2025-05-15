@@ -1,4 +1,4 @@
-use crate::path_gen::{PathGen, PathItem, PathNode};
+use crate::path_gen::{DeconstructError, PathGen, PathItem, PathNode};
 use fjall::{ReadTransaction, TransactionalPartitionHandle, WriteTransaction};
 use std::borrow::Cow;
 
@@ -8,8 +8,11 @@ pub(super) struct Tree<'a, M> {
 }
 
 pub(super) trait Mapping {
-    type Key: for<'a> PathNode<'a>;
+    type Error: From<DeconstructError>
+        + for<'k> From<<Self::Key as PathItem<'k>>::Error>
+        + for<'v> From<<Self::Value as PathItem<'v>>::Error>;
 
+    type Key: for<'a> PathNode<'a>;
     type Value: for<'a> PathNode<'a>;
 
     fn key_path(&self, key: Self::Key) -> Vec<u8> {
@@ -20,18 +23,16 @@ pub(super) trait Mapping {
         PathGen.prefix::<Self::Key>().to_bytes()
     }
 
-    fn parse_key_path(key_path_bytes: &[u8]) -> Option<Self::Key> {
+    fn parse_key_path(key_path_bytes: &[u8]) -> Result<Self::Key, Self::Error> {
         let parser = PathGen::parser()
             .push::<Self::Key>()
             .prefix::<Self::Value>();
 
-        let key_path = parser
-            .parse::<Box<dyn std::error::Error>>(key_path_bytes)
-            .ok()?;
+        let key_path = parser.parse::<Self::Error>(key_path_bytes)?;
 
         let (_root, key) = key_path.pop().split();
 
-        Some(key)
+        Ok(key)
     }
 
     fn tree(self, partition: &TransactionalPartitionHandle) -> Tree<'_, Self>
@@ -124,7 +125,7 @@ impl<'a, M> Tree<'a, M> {
             .prefix(self.partition, self.mapping.key_prefix(key))
             .filter_map(|res| {
                 res.map(|(key_slice, value_slice)| {
-                    let key = M::parse_key_path(&key_slice)?;
+                    let key = M::parse_key_path(&key_slice).ok()?;
                     let value = M::Value::parse(Cow::Owned(value_slice.to_vec())).ok()?;
 
                     Some((key, value))
@@ -145,7 +146,7 @@ impl<'a, M> Tree<'a, M> {
             .prefix(self.partition, self.mapping.key_prefix(key))
             .filter_map(|res| {
                 res.map(|(key_slice, value_slice)| {
-                    let key = M::parse_key_path(&key_slice)?;
+                    let key = M::parse_key_path(&key_slice).ok()?;
                     let value = M::Value::parse(Cow::Owned(value_slice.to_vec())).ok()?;
 
                     Some((key, value))
