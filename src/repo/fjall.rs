@@ -166,28 +166,28 @@ pub(crate) enum FjallError {
 impl FjallError {
     pub(super) const fn error_code(&self) -> ErrorCode {
         match self {
-            Self::Fjall(_) => ErrorCode::FJALL_ERROR,
-            Self::Alias => todo!(),
-            Self::Blurhash(_) => todo!(),
-            Self::DeleteToken => todo!(),
-            Self::Details(_) => todo!(),
-            Self::Empty => todo!(),
-            Self::Hash => todo!(),
-            Self::HashAlias(_) => todo!(),
-            Self::HashVariant(_) => todo!(),
-            Self::Healthz(_) => todo!(),
-            Self::HealthzKey => todo!(),
-            Self::Identifier(_) => todo!(),
-            Self::Job(_) => todo!(),
-            Self::JobId(_) => todo!(),
-            Self::JobState(_) => todo!(),
-            Self::Proxy(_) => todo!(),
-            Self::QueueJob(_) => todo!(),
-            Self::RetryCount(_) => todo!(),
-            Self::Timestamp(_) => todo!(),
-            Self::UploadId(_) => todo!(),
-            Self::Upload(_) => todo!(),
-            Self::Variant(_) => todo!(),
+            Self::Fjall(_)
+            | Self::Alias
+            | Self::Blurhash(_)
+            | Self::DeleteToken
+            | Self::Empty
+            | Self::Hash
+            | Self::HashAlias(_)
+            | Self::HashVariant(_)
+            | Self::Healthz(_)
+            | Self::HealthzKey
+            | Self::Identifier(_)
+            | Self::JobId(_)
+            | Self::JobState(_)
+            | Self::Proxy(_)
+            | Self::QueueJob(_)
+            | Self::RetryCount(_)
+            | Self::Timestamp(_)
+            | Self::UploadId(_)
+            | Self::Variant(_) => ErrorCode::FJALL_ERROR,
+            Self::Details(_) => ErrorCode::EXTRACT_DETAILS,
+            Self::Job(_) => ErrorCode::EXTRACT_JOB,
+            Self::Upload(_) => ErrorCode::EXTRACT_UPLOAD_RESULT,
         }
     }
 }
