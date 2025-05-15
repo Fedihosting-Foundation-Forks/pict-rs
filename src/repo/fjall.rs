@@ -8,7 +8,7 @@ use crate::{
 use dashmap::DashMap;
 use fjall::{Config, TransactionalKeyspace, TransactionalPartitionHandle};
 use futures_core::stream::LocalBoxStream;
-use path_gen::{PathGen, PathItem, PathNode};
+use path_gen::{PathGen, PathItem};
 use std::{
     path::PathBuf,
     sync::{
@@ -33,12 +33,18 @@ use super::{
 mod accessed;
 mod alias;
 mod bidirectional_mapping;
+mod blurhash;
 mod created;
 mod delete_token;
 mod details;
+mod empty;
 mod hash;
+mod hash_alias;
 mod hash_variant;
+mod healthz;
+mod identifier;
 mod job;
+mod job_id;
 mod job_key;
 mod job_state;
 mod proxy;
@@ -47,14 +53,20 @@ mod retry_count;
 mod settings;
 mod timestamp;
 mod tree;
+mod unique_job;
 mod upload;
 mod upload_value;
 mod variant;
 
 use accessed::Accessed;
 use bidirectional_mapping::{Mapping, MappingAlreadyExists};
+use blurhash::Blurhash;
 use created::Created;
+use empty::Empty;
+use hash_alias::HashAlias;
 use hash_variant::HashVariant;
+use healthz::{Healthz, HealthzKey};
+use identifier::{Identifier, MigratedIdentifier, MotionIdentifier};
 use job::Job;
 use job_key::QueueJobKey;
 use job_state::JobState;
@@ -64,6 +76,7 @@ use retry_count::RetryCount;
 use settings::Setting;
 use timestamp::Timestamp;
 use tree::Mapping as _;
+use unique_job::UniqueJob;
 use upload::Upload;
 use upload_value::UploadValue;
 use variant::Variant;
@@ -78,10 +91,8 @@ struct FjallInner {
     partition: TransactionalPartitionHandle,
     upload_notifications: NotificationMap,
     job_notifications: NotificationMap,
-    migrated_identifiers: TransactionalPartitionHandle,
     variant_notifications: NotificationMap,
     variant_process_map: DashMap<(Hash, String), time::OffsetDateTime>,
-    healthz: TransactionalPartitionHandle,
     healthz_count: Arc<AtomicU64>,
     db: TransactionalKeyspace,
 }
@@ -124,11 +135,8 @@ impl FjallRepo {
                 partition: db.open_partition("fjall-partition", Default::default())?,
                 upload_notifications: NotificationMap::new(),
                 job_notifications: NotificationMap::new(),
-                migrated_identifiers: db
-                    .open_partition("migrated-identifiers", Default::default())?,
                 variant_notifications: NotificationMap::new(),
                 variant_process_map: DashMap::new(),
-                healthz: db.open_partition("healthz", Default::default())?,
                 healthz_count: Arc::new(AtomicU64::new(0)),
                 db,
             }),
@@ -216,14 +224,39 @@ impl FjallRepo {
 
 impl BaseRepo for FjallRepo {}
 
+struct HealthzMapping;
+impl tree::Mapping for HealthzMapping {
+    type Key = HealthzKey;
+    type Value = Healthz;
+
+    fn key_path(&self, _key: Self::Key) -> Vec<u8> {
+        PathGen.prefix::<Healthz>().to_bytes()
+    }
+
+    fn key_prefix(&self, _key: Self::Key) -> Vec<u8> {
+        PathGen.prefix::<Healthz>().to_bytes()
+    }
+
+    fn parse_key_path(key_path_bytes: &[u8]) -> Option<Self::Key> {
+        PathGen::parser()
+            .prefix::<Healthz>()
+            .parse::<Box<dyn std::error::Error>>(key_path_bytes)
+            .ok()?;
+
+        Some(HealthzKey)
+    }
+}
+
 #[async_trait::async_trait(?Send)]
 impl FullRepo for FjallRepo {
     async fn health_check(&self) -> Result<(), RepoError> {
         self.op(|inner| {
             let next = inner.healthz_count.fetch_add(1, Ordering::Relaxed);
+            let mapping = HealthzMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            tx.insert(&inner.healthz, "healthz", next.to_be_bytes());
+            mapping.insert(&mut tx, HealthzKey, Healthz(next));
 
             tx.commit()?;
 
@@ -628,65 +661,9 @@ impl UploadRepo for FjallRepo {
     }
 }
 
-#[derive(Clone, Copy)]
-struct JobIdKey(JobId);
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing job id key")]
-struct JobIdKeyError;
-
-impl<'a> PathItem<'a> for JobIdKey {
-    type Error = JobIdKeyError;
-
-    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-        std::borrow::Cow::Borrowed(self.0.as_bytes())
-    }
-
-    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
-    where
-        Self: Sized + 'a,
-    {
-        bytes
-            .as_ref()
-            .try_into()
-            .map(JobId::from_bytes)
-            .map(JobIdKey)
-            .map_err(|_| JobIdKeyError)
-    }
-}
-
-impl<'a> PathNode<'a> for JobIdKey {
-    const NAME: &'static [u8] = b"job-id";
-}
-
-enum UniqueJobKey {
-    New(&'static str),
-    Existing(Vec<u8>),
-}
-
-impl<'a> PathItem<'a> for UniqueJobKey {
-    type Error = std::convert::Infallible;
-
-    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-        match self {
-            Self::New(new) => std::borrow::Cow::Borrowed(new.as_bytes()),
-            Self::Existing(existing) => std::borrow::Cow::Borrowed(existing),
-        }
-    }
-
-    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
-    where
-        Self: Sized + 'a,
-    {
-        Ok(Self::Existing(bytes.into_owned()))
-    }
-}
-impl<'a> PathNode<'a> for UniqueJobKey {
-    const NAME: &'static [u8] = b"unique-job";
-}
-
 struct QueueMapping;
 impl Mapping for QueueMapping {
-    type Key = UniqueJobKey;
+    type Key = UniqueJob;
     type Value = QueueJobKey;
 
     fn value_path(&self, value: Self::Value) -> Vec<u8> {
@@ -694,7 +671,7 @@ impl Mapping for QueueMapping {
 
         PathGen
             .push(Queue(queue_name))
-            .push(JobIdKey(job_id))
+            .push(job_id)
             .prefix::<Self::Value>()
             .to_bytes()
     }
@@ -702,14 +679,14 @@ impl Mapping for QueueMapping {
     fn value_from_path(value_path: &[u8]) -> Option<Self::Value> {
         let parser = PathGen::parser()
             .push::<Queue>()
-            .push::<JobIdKey>()
+            .push::<JobId>()
             .prefix::<Self::Value>();
 
         let path = parser
             .parse::<Box<dyn std::error::Error>>(value_path)
             .ok()?;
 
-        let (root, JobIdKey(job_id)) = path.pop().split();
+        let (root, job_id) = path.pop().split();
         let (_root, Queue(queue_name)) = root.split();
 
         Some(QueueJobKey::owned(queue_name.into_owned(), job_id))
@@ -724,29 +701,26 @@ impl tree::Mapping for JobMapping {
     fn key_path(&self, QueueJobKey(queue_name, job_id): Self::Key) -> Vec<u8> {
         PathGen
             .push(Queue(queue_name))
-            .push(JobIdKey(job_id))
+            .push(job_id)
             .prefix::<Self::Value>()
             .to_bytes()
     }
 
     fn key_prefix(&self, QueueJobKey(queue_name, _job_id): Self::Key) -> Vec<u8> {
-        PathGen
-            .push(Queue(queue_name))
-            .prefix::<JobIdKey>()
-            .to_bytes()
+        PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
     }
 
     fn parse_key_path(value_path: &[u8]) -> Option<Self::Key> {
         let parser = PathGen::parser()
             .push::<Queue>()
-            .push::<JobIdKey>()
+            .push::<JobId>()
             .prefix::<Self::Value>();
 
         let path = parser
             .parse::<Box<dyn std::error::Error>>(value_path)
             .ok()?;
 
-        let (root, JobIdKey(job_id)) = path.pop().split();
+        let (root, job_id) = path.pop().split();
         let (_root, Queue(queue_name)) = root.split();
 
         Some(QueueJobKey::owned(queue_name.into_owned(), job_id))
@@ -761,29 +735,26 @@ impl tree::Mapping for JobStateMapping {
     fn key_path(&self, QueueJobKey(queue_name, job_id): Self::Key) -> Vec<u8> {
         PathGen
             .push(Queue(queue_name))
-            .push(JobIdKey(job_id))
+            .push(job_id)
             .prefix::<Self::Value>()
             .to_bytes()
     }
 
     fn key_prefix(&self, QueueJobKey(queue_name, _job_id): Self::Key) -> Vec<u8> {
-        PathGen
-            .push(Queue(queue_name))
-            .prefix::<JobIdKey>()
-            .to_bytes()
+        PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
     }
 
     fn parse_key_path(value_path: &[u8]) -> Option<Self::Key> {
         let parser = PathGen::parser()
             .push::<Queue>()
-            .push::<JobIdKey>()
+            .push::<JobId>()
             .prefix::<Self::Value>();
 
         let path = parser
             .parse::<Box<dyn std::error::Error>>(value_path)
             .ok()?;
 
-        let (root, JobIdKey(job_id)) = path.pop().split();
+        let (root, job_id) = path.pop().split();
         let (_root, Queue(queue_name)) = root.split();
 
         Some(QueueJobKey::owned(queue_name.into_owned(), job_id))
@@ -798,29 +769,26 @@ impl tree::Mapping for JobRetryMapping {
     fn key_path(&self, QueueJobKey(queue_name, job_id): Self::Key) -> Vec<u8> {
         PathGen
             .push(Queue(queue_name))
-            .push(JobIdKey(job_id))
+            .push(job_id)
             .prefix::<Self::Value>()
             .to_bytes()
     }
 
     fn key_prefix(&self, QueueJobKey(queue_name, _job_id): Self::Key) -> Vec<u8> {
-        PathGen
-            .push(Queue(queue_name))
-            .prefix::<JobIdKey>()
-            .to_bytes()
+        PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
     }
 
     fn parse_key_path(value_path: &[u8]) -> Option<Self::Key> {
         let parser = PathGen::parser()
             .push::<Queue>()
-            .push::<JobIdKey>()
+            .push::<JobId>()
             .prefix::<Self::Value>();
 
         let path = parser
             .parse::<Box<dyn std::error::Error>>(value_path)
             .ok()?;
 
-        let (root, JobIdKey(job_id)) = path.pop().split();
+        let (root, job_id) = path.pop().split();
         let (_root, Queue(queue_name)) = root.split();
 
         Some(QueueJobKey::owned(queue_name.into_owned(), job_id))
@@ -866,7 +834,7 @@ impl QueueRepo for FjallRepo {
                 if let Some(unique_key) = unique_key {
                     match queue_mapping.insert_unique(
                         &mut tx,
-                        UniqueJobKey::New(unique_key),
+                        UniqueJob::New(unique_key),
                         queue_job_key.clone(),
                     )? {
                         Ok(()) => {}
@@ -1156,15 +1124,26 @@ impl DetailsRepo for FjallRepo {
     }
 }
 
+struct MigratedIdentifierMapping;
+impl tree::Mapping for MigratedIdentifierMapping {
+    type Key = MigratedIdentifier;
+    type Value = Identifier;
+}
+
 #[async_trait::async_trait(?Send)]
 impl StoreMigrationRepo for FjallRepo {
     async fn is_continuing_migration(&self) -> Result<bool, RepoError> {
         self.op(|inner| {
+            let mapping = MigratedIdentifierMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let empty = tx.is_empty(&inner.migrated_identifiers)?;
+            let nonempty = mapping
+                .read_prefix(&tx, MigratedIdentifier::empty_for_prefix())
+                .filter_map(Result::ok)
+                .any(|_| true);
 
-            Ok(!empty)
+            Ok(nonempty)
         })
         .await
     }
@@ -1174,13 +1153,15 @@ impl StoreMigrationRepo for FjallRepo {
         old_identifier: &Arc<str>,
         new_identifier: &Arc<str>,
     ) -> Result<(), RepoError> {
-        let key = new_identifier.clone();
-        let value = old_identifier.clone();
+        let key = MigratedIdentifier::new(new_identifier);
+        let value = Identifier::new(old_identifier);
 
         self.op(move |inner| {
+            let mapping = MigratedIdentifierMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            tx.insert(&inner.migrated_identifiers, key, value);
+            mapping.insert(&mut tx, key, value);
 
             tx.commit()?;
 
@@ -1190,12 +1171,14 @@ impl StoreMigrationRepo for FjallRepo {
     }
 
     async fn is_migrated(&self, identifier: &Arc<str>) -> Result<bool, RepoError> {
-        let key = identifier.clone();
+        let key = MigratedIdentifier::new(identifier);
 
         self.op(move |inner| {
+            let mapping = MigratedIdentifierMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let contains = tx.contains_key(&inner.migrated_identifiers, key.as_bytes())?;
+            let contains = mapping.read_contains_key(&tx, key)?;
 
             Ok(contains)
         })
@@ -1204,17 +1187,19 @@ impl StoreMigrationRepo for FjallRepo {
 
     async fn clear(&self) -> Result<(), RepoError> {
         self.op(move |inner| {
+            let mapping = MigratedIdentifierMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
             let mut maybe_write_tx = None;
             let mut count = 0;
 
-            for res in tx.keys(&inner.migrated_identifiers) {
-                let key = res?;
+            for res in mapping.read_prefix(&tx, MigratedIdentifier::empty_for_prefix()) {
+                let (key, _value) = res?;
 
                 let write_tx = maybe_write_tx.get_or_insert_with(move || inner.db.write_tx());
 
-                write_tx.remove(&inner.migrated_identifiers, key);
+                mapping.remove(write_tx, key);
 
                 count += 1;
 
@@ -1230,75 +1215,6 @@ impl StoreMigrationRepo for FjallRepo {
         })
         .await
     }
-}
-
-struct Identifier(Arc<str>);
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing identifier")]
-struct IdentifierError;
-impl<'a> PathItem<'a> for Identifier {
-    type Error = IdentifierError;
-
-    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-        std::borrow::Cow::Borrowed(self.0.as_bytes())
-    }
-
-    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
-    where
-        Self: Sized + 'a,
-    {
-        let s = std::str::from_utf8(&bytes).map_err(|_| IdentifierError)?;
-
-        Ok(Identifier(Arc::from(String::from(s))))
-    }
-}
-impl<'a> PathNode<'a> for Identifier {
-    const NAME: &'static [u8] = b"identifier";
-}
-
-struct MotionIdentifier(Arc<str>);
-impl<'a> PathItem<'a> for MotionIdentifier {
-    type Error = IdentifierError;
-
-    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-        std::borrow::Cow::Borrowed(self.0.as_bytes())
-    }
-
-    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
-    where
-        Self: Sized + 'a,
-    {
-        let s = std::str::from_utf8(&bytes).map_err(|_| IdentifierError)?;
-
-        Ok(MotionIdentifier(Arc::from(String::from(s))))
-    }
-}
-impl<'a> PathNode<'a> for MotionIdentifier {
-    const NAME: &'static [u8] = b"motion-identifier";
-}
-
-struct Blurhash(Arc<str>);
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing blurhash")]
-struct BlurhashError;
-impl<'a> PathItem<'a> for Blurhash {
-    type Error = BlurhashError;
-
-    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-        std::borrow::Cow::Borrowed(self.0.as_bytes())
-    }
-
-    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
-    where
-        Self: Sized + 'a,
-    {
-        let s = std::str::from_utf8(&bytes).map_err(|_| BlurhashError)?;
-
-        Ok(Blurhash(Arc::from(String::from(s))))
-    }
-}
-impl<'a> PathNode<'a> for Blurhash {
-    const NAME: &'static [u8] = b"blurhash";
 }
 
 struct HashIdentifierMapping;
@@ -1524,7 +1440,7 @@ impl HashRepo for FjallRepo {
         hash: Hash,
         identifier: &Arc<str>,
     ) -> Result<(), RepoError> {
-        let motion_identifier = MotionIdentifier(Arc::clone(identifier));
+        let motion_identifier = MotionIdentifier::new(identifier);
 
         self.op(move |inner| {
             let motion_identifier_mapping = HashMotionIdentifierMapping.tree(&inner.partition);
@@ -1549,7 +1465,7 @@ impl HashRepo for FjallRepo {
 
             let opt = motion_identifier_mapping.get(&tx, hash)?;
 
-            Ok(opt.map(|MotionIdentifier(mi)| mi))
+            Ok(opt.map(|MotionIdentifier(Identifier(mi))| mi))
         })
         .await
     }
@@ -1750,74 +1666,6 @@ impl VariantRepo for FjallRepo {
         })
         .await
     }
-}
-
-struct HashAlias(Hash, Alias);
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing HashAlias")]
-struct HashAliasError;
-
-impl<'a> PathItem<'a> for HashAlias {
-    type Error = HashAliasError;
-
-    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-        let hash_bytes = self.0.to_bytes();
-        let alias_bytes = self.1.to_bytes();
-
-        let hash_len = hash_bytes.len() as u64;
-
-        let mut bytes = hash_len.to_be_bytes().to_vec();
-        bytes.extend(hash_bytes);
-        bytes.extend(alias_bytes);
-
-        std::borrow::Cow::Owned(bytes)
-    }
-
-    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
-    where
-        Self: Sized + 'a,
-    {
-        let len_bytes = bytes[0..8].try_into().map_err(|_| HashAliasError)?;
-        let len = u64::from_be_bytes(len_bytes) as usize;
-
-        let bytes = &bytes[8..];
-
-        let hash = Hash::from_bytes(&bytes[..len]).ok_or(HashAliasError)?;
-
-        let alias = Alias::from_slice(&bytes[len..]).ok_or(HashAliasError)?;
-
-        Ok(Self(hash, alias))
-    }
-}
-impl<'a> PathNode<'a> for HashAlias {
-    const NAME: &'static [u8] = b"hash-alias";
-}
-
-struct Empty;
-#[derive(Debug, thiserror::Error)]
-#[error("Nonempty buffer")]
-struct EmptyError;
-
-impl<'a> PathItem<'a> for Empty {
-    type Error = EmptyError;
-
-    fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-        std::borrow::Cow::Borrowed(&[])
-    }
-
-    fn parse(bytes: std::borrow::Cow<'a, [u8]>) -> Result<Self, Self::Error>
-    where
-        Self: Sized + 'a,
-    {
-        if bytes.is_empty() {
-            Ok(Empty)
-        } else {
-            Err(EmptyError)
-        }
-    }
-}
-impl<'a> PathNode<'a> for Empty {
-    const NAME: &'static [u8] = b"empty";
 }
 
 struct AliasHashMapping;

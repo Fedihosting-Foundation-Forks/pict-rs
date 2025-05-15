@@ -68,6 +68,17 @@ impl<'a, M> Tree<'a, M> {
         transaction.contains_key(self.partition, self.mapping.key_path(key))
     }
 
+    pub(super) fn read_contains_key(
+        &self,
+        transaction: &ReadTransaction,
+        key: M::Key,
+    ) -> fjall::Result<bool>
+    where
+        M: Mapping,
+    {
+        transaction.contains_key(self.partition, self.mapping.key_path(key))
+    }
+
     pub(super) fn get(
         &self,
         transaction: &ReadTransaction,
