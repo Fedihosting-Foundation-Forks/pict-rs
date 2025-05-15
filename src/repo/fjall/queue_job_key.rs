@@ -1,7 +1,9 @@
-use crate::path_gen::{PathItem, PathNode};
 use std::{array::TryFromSliceError, borrow::Cow, num::TryFromIntError};
 
-use crate::repo::JobId;
+use crate::{
+    path_gen::{PathItem, PathNode},
+    repo::JobId,
+};
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct QueueJobKey(pub Cow<'static, [u8]>, pub JobId);
@@ -21,7 +23,7 @@ impl QueueJobKey {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub(super) enum QueueJobKeyError {
+pub(crate) enum QueueJobKeyError {
     #[error("Invalid queue name length")]
     QueueLength(#[from] TryFromSliceError),
 

@@ -1,14 +1,14 @@
-use crate::path_gen::{PathItem, PathNode};
-use std::{array::TryFromSliceError, borrow::Cow};
+use std::borrow::Cow;
 
-use crate::repo::JobId;
+use crate::{
+    path_gen::{PathItem, PathNode},
+    repo::JobId,
+};
 
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing job id key")]
-pub(crate) struct JobIdError(#[from] TryFromSliceError);
+use super::FjallError;
 
 impl<'a> PathItem<'a> for JobId {
-    type Error = JobIdError;
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         Cow::Borrowed(self.0.as_bytes())
@@ -22,7 +22,7 @@ impl<'a> PathItem<'a> for JobId {
             .as_ref()
             .try_into()
             .map(JobId::from_bytes)
-            .map_err(Into::into)
+            .map_err(FjallError::JobId)
     }
 }
 

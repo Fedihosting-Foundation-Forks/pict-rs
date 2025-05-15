@@ -1,10 +1,14 @@
-use crate::path_gen::{PathItem, PathNode};
 use std::borrow::Cow;
 
-use crate::details::DetailsInner;
+use crate::{
+    details::DetailsInner,
+    path_gen::{PathItem, PathNode},
+};
+
+use super::FjallError;
 
 impl<'a> PathItem<'a> for DetailsInner {
-    type Error = serde_json::Error;
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         Cow::Owned(serde_json::to_vec(self).expect("valid json"))
@@ -14,7 +18,7 @@ impl<'a> PathItem<'a> for DetailsInner {
     where
         Self: Sized + 'a,
     {
-        serde_json::from_slice(&bytes)
+        serde_json::from_slice(&bytes).map_err(FjallError::Details)
     }
 }
 

@@ -1,14 +1,12 @@
 use crate::path_gen::{PathItem, PathNode};
 use std::borrow::Cow;
 
+use super::FjallError;
+
 pub(super) struct Empty;
 
-#[derive(Debug, thiserror::Error)]
-#[error("Nonempty buffer")]
-pub(super) struct EmptyError;
-
 impl<'a> PathItem<'a> for Empty {
-    type Error = EmptyError;
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         Cow::Borrowed(&[])
@@ -21,7 +19,7 @@ impl<'a> PathItem<'a> for Empty {
         if bytes.is_empty() {
             Ok(Empty)
         } else {
-            Err(EmptyError)
+            Err(FjallError::Empty)
         }
     }
 }

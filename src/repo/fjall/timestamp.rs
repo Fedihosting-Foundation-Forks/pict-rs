@@ -8,8 +8,8 @@ pub(super) struct Created(pub Timestamp);
 pub(super) struct Accessed(pub Timestamp);
 
 #[derive(Debug, thiserror::Error)]
-pub(super) enum TimeError {
-    #[error("Invalid timestamp format")]
+pub(crate) enum TimeError {
+    #[error("Invalid timestamp length")]
     Bytes(#[from] TryFromSliceError),
 
     #[error("Invalid timestamp")]

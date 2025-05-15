@@ -10,7 +10,9 @@ use dashmap::DashMap;
 use fjall::{Config, TransactionalKeyspace, TransactionalPartitionHandle};
 use futures_core::stream::LocalBoxStream;
 use std::{
+    array::TryFromSliceError,
     path::PathBuf,
+    str::Utf8Error,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -43,10 +45,10 @@ mod healthz;
 mod identifier;
 mod job;
 mod job_id;
-mod job_key;
 mod job_state;
 mod proxy;
 mod queue;
+mod queue_job_key;
 mod retry_count;
 mod settings;
 mod timestamp;
@@ -59,21 +61,20 @@ mod variant;
 use bidirectional_mapping::{Mapping, MappingAlreadyExists};
 use blurhash::Blurhash;
 use empty::Empty;
-use hash_alias::HashAlias;
-use hash_variant::HashVariant;
+use hash_alias::{HashAlias, HashAliasError};
+use hash_variant::{HashVariant, HashVariantError};
 use healthz::{Healthz, HealthzKey};
 use identifier::{Identifier, MigratedIdentifier, MotionIdentifier};
 use job::Job;
-use job_key::QueueJobKey;
 use job_state::JobState;
-use proxy::Proxy;
+use proxy::{Proxy, ProxyError};
 use queue::Queue;
+use queue_job_key::{QueueJobKey, QueueJobKeyError};
 use retry_count::RetryCount;
 use settings::Setting;
-use timestamp::{Accessed, Created, Timestamp};
+use timestamp::{Accessed, Created, TimeError, Timestamp};
 use tree::Mapping as _;
 use unique_job::UniqueJob;
-use upload::Upload;
 use upload_value::UploadValue;
 use variant::Variant;
 
@@ -97,12 +98,96 @@ struct FjallInner {
 pub(crate) enum FjallError {
     #[error("Error in fjall")]
     Fjall(#[from] fjall::Error),
+
+    #[error("Invalid alias")]
+    Alias,
+
+    #[error("Error parsing blurhash")]
+    Blurhash(#[source] Utf8Error),
+
+    #[error("Invalid delete token")]
+    DeleteToken,
+
+    #[error("Error parsing details")]
+    Details(#[source] serde_json::Error),
+
+    #[error("Buffer is not empty")]
+    Empty,
+
+    #[error("Invalid hash")]
+    Hash,
+
+    #[error("Invalid HashAlias")]
+    HashAlias(#[from] HashAliasError),
+
+    #[error("Invalid HashVariant")]
+    HashVariant(#[from] HashVariantError),
+
+    #[error("Invalid healthz")]
+    Healthz(#[source] TryFromSliceError),
+
+    #[error("Invalid healthz key")]
+    HealthzKey,
+
+    #[error("Invalid identifier")]
+    Identifier(#[source] Utf8Error),
+
+    #[error("Invalid job")]
+    Job(#[source] serde_json::Error),
+
+    #[error("Invalid job id")]
+    JobId(#[source] TryFromSliceError),
+
+    #[error("Invalid job state")]
+    JobState(#[source] TryFromSliceError),
+
+    #[error("Invalid proxy")]
+    Proxy(#[from] ProxyError),
+
+    #[error("Invalid Queue Job key")]
+    QueueJob(#[from] QueueJobKeyError),
+
+    #[error("Invalid retry count")]
+    RetryCount(#[source] TryFromSliceError),
+
+    #[error("Invalid timestamp")]
+    Timestamp(#[from] TimeError),
+
+    #[error("Invalid upload ID")]
+    UploadId(#[source] uuid::Error),
+
+    #[error("Invalid Upload")]
+    Upload(#[source] serde_json::Error),
+
+    #[error("Invalid variant")]
+    Variant(#[source] Utf8Error),
 }
 
 impl FjallError {
     pub(super) const fn error_code(&self) -> ErrorCode {
         match self {
             Self::Fjall(_) => ErrorCode::FJALL_ERROR,
+            Self::Alias => todo!(),
+            Self::Blurhash(_) => todo!(),
+            Self::DeleteToken => todo!(),
+            Self::Details(_) => todo!(),
+            Self::Empty => todo!(),
+            Self::Hash => todo!(),
+            Self::HashAlias(_) => todo!(),
+            Self::HashVariant(_) => todo!(),
+            Self::Healthz(_) => todo!(),
+            Self::HealthzKey => todo!(),
+            Self::Identifier(_) => todo!(),
+            Self::Job(_) => todo!(),
+            Self::JobId(_) => todo!(),
+            Self::JobState(_) => todo!(),
+            Self::Proxy(_) => todo!(),
+            Self::QueueJob(_) => todo!(),
+            Self::RetryCount(_) => todo!(),
+            Self::Timestamp(_) => todo!(),
+            Self::UploadId(_) => todo!(),
+            Self::Upload(_) => todo!(),
+            Self::Variant(_) => todo!(),
         }
     }
 }
@@ -550,7 +635,7 @@ impl From<InnerUploadResult> for UploadResult {
 
 struct UploadMapping;
 impl tree::Mapping for UploadMapping {
-    type Key = Upload;
+    type Key = UploadId;
     type Value = UploadValue;
 }
 
@@ -565,7 +650,7 @@ impl UploadRepo for FjallRepo {
 
             let mut tx = inner.db.write_tx();
 
-            mapping.insert(&mut tx, Upload(upload_id), UploadValue::Pending);
+            mapping.insert(&mut tx, upload_id, UploadValue::Pending);
 
             tx.commit()?;
 
@@ -593,7 +678,7 @@ impl UploadRepo for FjallRepo {
 
                     let tx = inner.db.read_tx();
 
-                    match mapping.get(&tx, Upload(upload_id))? {
+                    match mapping.get(&tx, upload_id)? {
                         Some(UploadValue::Pending) => Ok(Ok(None)),
                         Some(UploadValue::Result(inner)) => Ok(Ok(Some(inner))),
                         None => Ok(Err(RepoError::AlreadyClaimed)),
@@ -621,7 +706,7 @@ impl UploadRepo for FjallRepo {
 
             let mut tx = inner.db.write_tx();
 
-            mapping.remove(&mut tx, Upload(upload_id));
+            mapping.remove(&mut tx, upload_id);
 
             tx.commit()?;
 
@@ -641,11 +726,7 @@ impl UploadRepo for FjallRepo {
 
             let mut tx = inner.db.write_tx();
 
-            mapping.insert(
-                &mut tx,
-                Upload(upload_id),
-                UploadValue::Result(result.into()),
-            );
+            mapping.insert(&mut tx, upload_id, UploadValue::Result(result.into()));
 
             tx.commit()?;
 

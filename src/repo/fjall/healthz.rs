@@ -1,20 +1,13 @@
 use crate::path_gen::{PathItem, PathNode};
-use std::{array::TryFromSliceError, borrow::Cow};
+use std::borrow::Cow;
+
+use super::FjallError;
 
 pub(super) struct HealthzKey;
-
 pub(super) struct Healthz(pub u64);
 
-#[derive(Debug, thiserror::Error)]
-#[error("Invalid healthz key")]
-pub(super) struct HealthzKeyError;
-
-#[derive(Debug, thiserror::Error)]
-#[error("Invalid healthz value")]
-pub(super) struct HealthzError(#[from] TryFromSliceError);
-
 impl<'a> PathItem<'a> for HealthzKey {
-    type Error = HealthzKeyError;
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         Cow::Borrowed(b"healthz")
@@ -25,7 +18,7 @@ impl<'a> PathItem<'a> for HealthzKey {
         Self: Sized + 'a,
     {
         if &bytes[..] != b"healthz" {
-            Err(HealthzKeyError)
+            Err(FjallError::HealthzKey)
         } else {
             Ok(HealthzKey)
         }
@@ -33,7 +26,7 @@ impl<'a> PathItem<'a> for HealthzKey {
 }
 
 impl<'a> PathItem<'a> for Healthz {
-    type Error = HealthzError;
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         Cow::Owned(self.0.to_be_bytes().to_vec())
@@ -45,7 +38,7 @@ impl<'a> PathItem<'a> for Healthz {
     {
         bytes[0..8]
             .try_into()
-            .map_err(Into::into)
+            .map_err(FjallError::Healthz)
             .map(u64::from_be_bytes)
             .map(Self)
     }

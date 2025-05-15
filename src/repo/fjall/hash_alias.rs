@@ -1,12 +1,14 @@
-use crate::path_gen::{PathItem, PathNode};
 use std::{array::TryFromSliceError, borrow::Cow};
 
-use crate::repo::{Alias, Hash};
+use crate::{
+    path_gen::{PathItem, PathNode},
+    repo::{Alias, Hash},
+};
 
 pub(super) struct HashAlias(pub Hash, pub Alias);
 
 #[derive(Debug, thiserror::Error)]
-pub(super) enum HashAliasError {
+pub(crate) enum HashAliasError {
     #[error("Error parsing Hash length")]
     Slice(#[from] TryFromSliceError),
 

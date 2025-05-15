@@ -1,14 +1,12 @@
 use crate::path_gen::{PathItem, PathNode};
-use std::{borrow::Cow, str::Utf8Error};
+use std::borrow::Cow;
+
+use super::FjallError;
 
 pub(super) struct Variant(pub String);
 
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing variant")]
-pub(super) struct VariantError(#[from] Utf8Error);
-
 impl<'a> PathItem<'a> for Variant {
-    type Error = VariantError;
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         Cow::Borrowed(self.0.as_bytes())
@@ -22,11 +20,11 @@ impl<'a> PathItem<'a> for Variant {
             Cow::Borrowed(bytes) => std::str::from_utf8(bytes)
                 .map(String::from)
                 .map(Self)
-                .map_err(VariantError),
+                .map_err(FjallError::Variant),
             Cow::Owned(bytes) => String::from_utf8(bytes)
                 .map(Self)
                 .map_err(|e| e.utf8_error())
-                .map_err(VariantError),
+                .map_err(FjallError::Variant),
         }
     }
 }

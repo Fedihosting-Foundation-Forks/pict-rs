@@ -1,7 +1,8 @@
 use crate::path_gen::{PathItem, PathNode};
-use std::{array::TryFromSliceError, borrow::Cow};
-
+use std::borrow::Cow;
 use uuid::Uuid;
+
+use super::FjallError;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum JobState {
@@ -61,7 +62,7 @@ impl JobState {
 }
 
 impl<'a> PathItem<'a> for JobState {
-    type Error = TryFromSliceError;
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         match self {
@@ -77,7 +78,10 @@ impl<'a> PathItem<'a> for JobState {
         if &bytes[..] == b"pend" {
             Ok(Self::Pending)
         } else {
-            bytes[..].try_into().map(Self::Running)
+            bytes[..]
+                .try_into()
+                .map(Self::Running)
+                .map_err(FjallError::JobState)
         }
     }
 }

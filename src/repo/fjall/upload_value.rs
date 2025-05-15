@@ -1,19 +1,15 @@
 use crate::path_gen::{PathItem, PathNode};
 use std::borrow::Cow;
 
-use super::InnerUploadResult;
+use super::{FjallError, InnerUploadResult};
 
 pub(super) enum UploadValue {
     Pending,
     Result(InnerUploadResult),
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing upload result")]
-pub(super) struct UploadValueError(#[from] serde_json::Error);
-
 impl<'a> PathItem<'a> for UploadValue {
-    type Error = UploadValueError;
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         match self {
@@ -32,9 +28,9 @@ impl<'a> PathItem<'a> for UploadValue {
         if &bytes[..] == b"1" {
             Ok(Self::Pending)
         } else {
-            let inner = serde_json::from_slice(&bytes)?;
-
-            Ok(Self::Result(inner))
+            serde_json::from_slice(&bytes)
+                .map_err(FjallError::Upload)
+                .map(Self::Result)
         }
     }
 }

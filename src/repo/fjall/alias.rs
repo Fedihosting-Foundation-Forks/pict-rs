@@ -1,20 +1,20 @@
-use crate::path_gen::{PathItem, PathNode};
 use std::borrow::Cow;
 
-use crate::repo::Alias;
+use crate::{
+    path_gen::{PathItem, PathNode},
+    repo::Alias,
+};
 
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing alias")]
-pub(crate) struct AliasError;
+use super::FjallError;
 
 impl<'a> PathItem<'a> for Alias {
-    type Error = AliasError;
+    type Error = FjallError;
 
     fn parse(bytes: Cow<'a, [u8]>) -> Result<Self, Self::Error>
     where
         Self: Sized + 'a,
     {
-        Self::from_slice(&bytes).ok_or(AliasError)
+        Self::from_slice(&bytes).ok_or(FjallError::Alias)
     }
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {

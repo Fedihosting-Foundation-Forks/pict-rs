@@ -1,13 +1,15 @@
-use crate::path_gen::{PathItem, PathNode};
 use std::{array::TryFromSliceError, borrow::Cow, num::TryFromIntError, str::Utf8Error};
 
-use crate::repo::Hash;
+use crate::{
+    path_gen::{PathItem, PathNode},
+    repo::Hash,
+};
 
 #[derive(Clone)]
 pub(super) struct HashVariant(pub Hash, pub String);
 
 #[derive(Debug, thiserror::Error)]
-pub(super) enum HashVariantError {
+pub(crate) enum HashVariantError {
     #[error("Invalid hash length")]
     HashLength(#[from] TryFromSliceError),
 

@@ -1,14 +1,14 @@
-use crate::path_gen::{PathItem, PathNode};
 use std::borrow::Cow;
 
-use crate::repo::Hash;
+use crate::{
+    path_gen::{PathItem, PathNode},
+    repo::Hash,
+};
 
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing Hash")]
-pub(crate) struct HashError;
+use super::FjallError;
 
 impl<'a> PathItem<'a> for Hash {
-    type Error = HashError;
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         Cow::Owned(self.to_bytes())
@@ -18,7 +18,7 @@ impl<'a> PathItem<'a> for Hash {
     where
         Self: Sized + 'a,
     {
-        Self::from_bytes(&bytes).ok_or(HashError)
+        Self::from_bytes(&bytes).ok_or(FjallError::Hash)
     }
 }
 

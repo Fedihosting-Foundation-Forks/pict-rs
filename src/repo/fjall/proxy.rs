@@ -5,8 +5,7 @@ use url::Url;
 pub(super) struct Proxy(pub Url);
 
 #[derive(Debug, thiserror::Error)]
-#[error("Error parsing proxy")]
-pub(super) enum ProxyError {
+pub(crate) enum ProxyError {
     #[error("Invalid proxy bytes")]
     Utf8(#[from] Utf8Error),
 

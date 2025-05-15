@@ -1,33 +1,30 @@
-use crate::path_gen::{PathItem, PathNode};
 use std::borrow::Cow;
 use uuid::Uuid;
 
-use super::UploadId;
+use crate::{
+    path_gen::{PathItem, PathNode},
+    repo::UploadId,
+};
 
-#[derive(Clone, Copy)]
-pub(super) struct Upload(pub UploadId);
+use super::FjallError;
 
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing upload id")]
-pub(super) struct UploadError(#[from] uuid::Error);
-
-impl<'a> PathItem<'a> for Upload {
-    type Error = UploadError;
+impl<'a> PathItem<'a> for UploadId {
+    type Error = FjallError;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
-        Cow::Borrowed(self.0.as_bytes())
+        Cow::Borrowed(self.as_bytes())
     }
 
     fn parse(bytes: Cow<'a, [u8]>) -> Result<Self, Self::Error>
     where
         Self: Sized + 'a,
     {
-        let id = Uuid::from_slice(&bytes)?;
-
-        Ok(Upload(UploadId { id }))
+        Uuid::from_slice(&bytes)
+            .map_err(FjallError::UploadId)
+            .map(|id| UploadId { id })
     }
 }
 
-impl<'a> PathNode<'a> for Upload {
+impl<'a> PathNode<'a> for UploadId {
     const NAME: &'static [u8] = b"upload-id";
 }

@@ -1,20 +1,20 @@
-use crate::path_gen::{PathItem, PathNode};
 use std::borrow::Cow;
 
-use crate::repo::DeleteToken;
+use crate::{
+    path_gen::{PathItem, PathNode},
+    repo::DeleteToken,
+};
 
-#[derive(Debug, thiserror::Error)]
-#[error("Error parsing delete token")]
-pub(crate) struct DeleteTokenError;
+use super::FjallError;
 
 impl<'a> PathItem<'a> for DeleteToken {
-    type Error = DeleteTokenError;
+    type Error = FjallError;
 
     fn parse(bytes: Cow<'a, [u8]>) -> Result<Self, Self::Error>
     where
         Self: Sized + 'a,
     {
-        Self::from_slice(&bytes).ok_or(DeleteTokenError)
+        Self::from_slice(&bytes).ok_or(FjallError::DeleteToken)
     }
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
