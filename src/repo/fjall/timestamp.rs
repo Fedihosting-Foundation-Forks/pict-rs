@@ -1,9 +1,11 @@
-use crate::path_gen::PathItem;
+use crate::path_gen::{PathItem, PathNode};
 use std::{array::TryFromSliceError, borrow::Cow};
 use time::{error::ComponentRange, OffsetDateTime};
 
 #[derive(Clone)]
 pub(super) struct Timestamp(pub OffsetDateTime, pub Vec<u8>);
+pub(super) struct Created(pub Timestamp);
+pub(super) struct Accessed(pub Timestamp);
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum TimeError {
@@ -35,4 +37,42 @@ impl<'a> PathItem<'a> for Timestamp {
 
         Ok(Timestamp(timestamp, bytes[16..].into()))
     }
+}
+
+impl<'a> PathItem<'a> for Created {
+    type Error = TimeError;
+
+    fn parse(bytes: Cow<'a, [u8]>) -> Result<Self, Self::Error>
+    where
+        Self: Sized + 'a,
+    {
+        Timestamp::parse(bytes).map(Created)
+    }
+
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        self.0.to_bytes()
+    }
+}
+
+impl<'a> PathItem<'a> for Accessed {
+    type Error = TimeError;
+
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        self.0.to_bytes()
+    }
+
+    fn parse(bytes: Cow<'a, [u8]>) -> Result<Self, Self::Error>
+    where
+        Self: Sized + 'a,
+    {
+        Timestamp::parse(bytes).map(Self)
+    }
+}
+
+impl<'a> PathNode<'a> for Created {
+    const NAME: &'static [u8] = b"created";
+}
+
+impl<'a> PathNode<'a> for Accessed {
+    const NAME: &'static [u8] = b"accessed";
 }

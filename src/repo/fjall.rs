@@ -30,11 +30,9 @@ use super::{
     VariantAlreadyExists, VariantRepo,
 };
 
-mod accessed;
 mod alias;
 mod bidirectional_mapping;
 mod blurhash;
-mod created;
 mod delete_token;
 mod details;
 mod empty;
@@ -58,10 +56,8 @@ mod upload;
 mod upload_value;
 mod variant;
 
-use accessed::Accessed;
 use bidirectional_mapping::{Mapping, MappingAlreadyExists};
 use blurhash::Blurhash;
-use created::Created;
 use empty::Empty;
 use hash_alias::HashAlias;
 use hash_variant::HashVariant;
@@ -74,7 +70,7 @@ use proxy::Proxy;
 use queue::Queue;
 use retry_count::RetryCount;
 use settings::Setting;
-use timestamp::Timestamp;
+use timestamp::{Accessed, Created, Timestamp};
 use tree::Mapping as _;
 use unique_job::UniqueJob;
 use upload::Upload;
