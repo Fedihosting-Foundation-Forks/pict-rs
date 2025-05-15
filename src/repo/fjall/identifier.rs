@@ -1,4 +1,4 @@
-use path_gen::{PathItem, PathNode};
+use crate::path_gen::{PathItem, PathNode};
 use std::{borrow::Cow, str::Utf8Error, sync::Arc};
 
 pub(super) struct Identifier(pub Arc<str>);

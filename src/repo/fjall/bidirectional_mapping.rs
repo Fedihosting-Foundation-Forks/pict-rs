@@ -1,7 +1,7 @@
 use std::{borrow::Cow, ops::Bound};
 
+use crate::path_gen::{PathGen, PathItem, PathNode};
 use fjall::{ReadTransaction, Slice, TransactionalPartitionHandle, WriteTransaction};
-use path_gen::{PathGen, PathItem, PathNode};
 
 pub(super) struct MappingAlreadyExists;
 

@@ -1,4 +1,4 @@
-use path_gen::PathItem;
+use crate::path_gen::PathItem;
 use std::{array::TryFromSliceError, borrow::Cow};
 use time::{error::ComponentRange, OffsetDateTime};
 

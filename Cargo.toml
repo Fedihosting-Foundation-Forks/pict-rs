@@ -54,7 +54,6 @@ object_store = { version = "0.12.0", features = ["aws"] }
 opentelemetry_sdk = { version = "0.29.0", features = ["rt-tokio"] }
 opentelemetry = "0.29.0"
 opentelemetry-otlp = { version = "0.29.0", features = ["grpc-tonic"] }
-path-gen = { git = "https://git.asonix.dog/asonix/path-gen" }
 pin-project-lite = "0.2.14"
 refinery = { version = "0.8.14", features = ["tokio-postgres", "postgres"] }
 reqwest = { version = "0.12.15", default-features = false, features = ["json", "rustls-tls-no-provider", "stream"] }

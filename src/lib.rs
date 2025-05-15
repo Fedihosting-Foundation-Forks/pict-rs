@@ -22,6 +22,7 @@ mod init_tracing;
 mod magick;
 mod middleware;
 mod migrate_store;
+mod path_gen;
 mod process;
 mod processor;
 mod queue;

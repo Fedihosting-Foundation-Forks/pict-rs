@@ -1,4 +1,4 @@
-use path_gen::{PathItem, PathNode};
+use crate::path_gen::{PathItem, PathNode};
 use serde_json::Value;
 use std::borrow::Cow;
 

@@ -1,4 +1,4 @@
-use path_gen::{PathItem, PathNode};
+use crate::path_gen::{PathItem, PathNode};
 use std::{array::TryFromSliceError, borrow::Cow, num::TryFromIntError, str::Utf8Error};
 
 use crate::repo::Hash;

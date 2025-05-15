@@ -1,5 +1,5 @@
+use crate::path_gen::{PathGen, PathItem, PathNode};
 use fjall::{ReadTransaction, TransactionalPartitionHandle, WriteTransaction};
-use path_gen::{PathGen, PathItem, PathNode};
 use std::borrow::Cow;
 
 pub(super) struct Tree<'a, M> {
