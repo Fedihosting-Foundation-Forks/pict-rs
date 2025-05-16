@@ -1575,9 +1575,8 @@ impl HashRepo for FjallRepo {
 
             let variant_keys = variant_identifier_mapping
                 .prefix(&mut tx, HashVariant(hash.clone(), String::new()))
-                .filter_map(Result::ok)
-                .map(|(k, _)| k)
-                .collect::<Vec<_>>();
+                .map(|res| res.map(|(k, _)| k))
+                .collect::<Result<Vec<_>, _>>()?;
 
             created_mapping.remove(&mut tx, hash.clone())?;
             identifier_mapping.remove(&mut tx, hash.clone());
@@ -1732,13 +1731,14 @@ impl VariantRepo for FjallRepo {
 
             let tx = inner.db.read_tx();
 
-            let v = mapping
+            mapping
                 .read_prefix(&tx, HashVariant(hash, String::new()))
-                .filter_map(Result::ok)
-                .map(|(HashVariant(_, variant), Identifier(identifier))| (variant, identifier))
-                .collect::<Vec<_>>();
-
-            Ok(v)
+                .map(|res| {
+                    res.map(|(HashVariant(_, variant), Identifier(identifier))| {
+                        (variant, identifier)
+                    })
+                })
+                .collect()
         })
         .await
     }
@@ -1878,13 +1878,10 @@ impl AliasRepo for FjallRepo {
 
             let tx = inner.db.read_tx();
 
-            let v = hash_alias_mapping
+            hash_alias_mapping
                 .read_prefix(&tx, HashAlias(hash, Alias::generate(".whatevs".into())))
-                .filter_map(Result::ok)
-                .map(|(HashAlias(_hash, alias), Empty)| alias)
-                .collect();
-
-            Ok(v)
+                .map(|res| res.map(|(HashAlias(_hash, alias), Empty)| alias))
+                .collect()
         })
         .await
     }

@@ -8,7 +8,8 @@ pub(super) struct MappingAlreadyExists;
 pub(super) trait Mapping {
     type Error: From<DeconstructError>
         + for<'k> From<<Self::Key as PathItem<'k>>::Error>
-        + for<'v> From<<Self::Value as PathItem<'v>>::Error>;
+        + for<'v> From<<Self::Value as PathItem<'v>>::Error>
+        + From<fjall::Error>;
 
     type Key: for<'k> PathNode<'k>;
     type Value: for<'v> PathNode<'v>;
@@ -126,20 +127,22 @@ impl<'a, M> Bidirectional<'a, M> {
         &self,
         transaction: &ReadTransaction,
         key: M::Key,
-    ) -> fjall::Result<Option<M::Value>>
+    ) -> Result<Option<M::Value>, M::Error>
     where
         M: Mapping,
     {
-        let opt = transaction.get(self.partition, self.mapping.key_path(key))?;
-
-        Ok(opt.and_then(|slice| M::Value::parse(Cow::Borrowed(&slice)).ok()))
+        transaction
+            .get(self.partition, self.mapping.key_path(key))?
+            .map(|slice| M::Value::parse(Cow::Owned(slice.to_vec())))
+            .transpose()
+            .map_err(M::Error::from)
     }
 
     pub(super) fn range_by_value<'b>(
         &'b self,
         transaction: &'b ReadTransaction,
         (lower, upper): (Bound<M::Value>, Bound<M::Value>),
-    ) -> impl DoubleEndedIterator<Item = fjall::Result<(M::Key, M::Value)>> + 'static
+    ) -> impl DoubleEndedIterator<Item = Result<(M::Key, M::Value), M::Error>> + 'static
     where
         M: Mapping,
         M::Key: 'static,
@@ -151,13 +154,17 @@ impl<'a, M> Bidirectional<'a, M> {
         transaction
             .range(self.partition, (lower, upper))
             .filter_map(|res| {
-                res.map(|(value_path_slice, key)| {
-                    let key = M::Key::parse(Cow::Borrowed(&key)).ok()?;
-                    let value = M::value_from_path(&value_path_slice).ok()?;
+                res.map_err(M::Error::from)
+                    .and_then(|(value_path_slice, key)| {
+                        if let Ok(value) = M::value_from_path(&value_path_slice) {
+                            let key = M::Key::parse(Cow::Borrowed(&key))?;
 
-                    Some((key, value))
-                })
-                .transpose()
+                            Ok(Some((key, value)))
+                        } else {
+                            Ok(None)
+                        }
+                    })
+                    .transpose()
             })
     }
 

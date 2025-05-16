@@ -10,7 +10,8 @@ pub(super) struct Tree<'a, M> {
 pub(super) trait Mapping {
     type Error: From<DeconstructError>
         + for<'k> From<<Self::Key as PathItem<'k>>::Error>
-        + for<'v> From<<Self::Value as PathItem<'v>>::Error>;
+        + for<'v> From<<Self::Value as PathItem<'v>>::Error>
+        + From<fjall::Error>;
 
     type Key: for<'a> PathNode<'a>;
     type Value: for<'a> PathNode<'a>;
@@ -84,26 +85,30 @@ impl<'a, M> Tree<'a, M> {
         &self,
         transaction: &ReadTransaction,
         key: M::Key,
-    ) -> fjall::Result<Option<M::Value>>
+    ) -> Result<Option<M::Value>, M::Error>
     where
         M: Mapping,
     {
-        let opt = transaction.get(self.partition, self.mapping.key_path(key))?;
-
-        Ok(opt.and_then(|slice| M::Value::parse(Cow::Owned(slice.to_vec())).ok()))
+        transaction
+            .get(self.partition, self.mapping.key_path(key))?
+            .map(|slice| M::Value::parse(Cow::Owned(slice.to_vec())))
+            .transpose()
+            .map_err(M::Error::from)
     }
 
     pub(super) fn write_get(
         &self,
         transaction: &mut WriteTransaction,
         key: M::Key,
-    ) -> fjall::Result<Option<M::Value>>
+    ) -> Result<Option<M::Value>, M::Error>
     where
         M: Mapping,
     {
-        let opt = transaction.get(self.partition, self.mapping.key_path(key))?;
-
-        Ok(opt.and_then(|slice| M::Value::parse(Cow::Owned(slice.to_vec())).ok()))
+        transaction
+            .get(self.partition, self.mapping.key_path(key))?
+            .map(|slice| M::Value::parse(Cow::Owned(slice.to_vec())))
+            .transpose()
+            .map_err(M::Error::from)
     }
 
     pub(super) fn remove(&self, transaction: &mut WriteTransaction, key: M::Key)
@@ -117,20 +122,24 @@ impl<'a, M> Tree<'a, M> {
         &'b self,
         transaction: &'b ReadTransaction,
         key: M::Key,
-    ) -> impl DoubleEndedIterator<Item = fjall::Result<(M::Key, M::Value)>> + 'static
+    ) -> impl DoubleEndedIterator<Item = Result<(M::Key, M::Value), M::Error>> + 'static
     where
         M: Mapping,
     {
         transaction
             .prefix(self.partition, self.mapping.key_prefix(key))
             .filter_map(|res| {
-                res.map(|(key_slice, value_slice)| {
-                    let key = M::parse_key_path(&key_slice).ok()?;
-                    let value = M::Value::parse(Cow::Owned(value_slice.to_vec())).ok()?;
+                res.map_err(M::Error::from)
+                    .and_then(|(key_slice, value_slice)| {
+                        if let Ok(key) = M::parse_key_path(&key_slice) {
+                            let value = M::Value::parse(Cow::Owned(value_slice.to_vec()))?;
 
-                    Some((key, value))
-                })
-                .transpose()
+                            Ok(Some((key, value)))
+                        } else {
+                            Ok(None)
+                        }
+                    })
+                    .transpose()
             })
     }
 
@@ -138,20 +147,24 @@ impl<'a, M> Tree<'a, M> {
         &'b self,
         transaction: &'b mut WriteTransaction,
         key: M::Key,
-    ) -> impl DoubleEndedIterator<Item = fjall::Result<(M::Key, M::Value)>> + 'b
+    ) -> impl DoubleEndedIterator<Item = Result<(M::Key, M::Value), M::Error>> + 'b
     where
         M: Mapping,
     {
         transaction
             .prefix(self.partition, self.mapping.key_prefix(key))
             .filter_map(|res| {
-                res.map(|(key_slice, value_slice)| {
-                    let key = M::parse_key_path(&key_slice).ok()?;
-                    let value = M::Value::parse(Cow::Owned(value_slice.to_vec())).ok()?;
+                res.map_err(M::Error::from)
+                    .and_then(|(key_slice, value_slice)| {
+                        if let Ok(key) = M::parse_key_path(&key_slice) {
+                            let value = M::Value::parse(Cow::Owned(value_slice.to_vec()))?;
 
-                    Some((key, value))
-                })
-                .transpose()
+                            Ok(Some((key, value)))
+                        } else {
+                            Ok(None)
+                        }
+                    })
+                    .transpose()
             })
     }
 }
