@@ -2,6 +2,7 @@ use crate::path_gen::{PathItem, PathNode};
 use std::{borrow::Cow, str::Utf8Error};
 use url::Url;
 
+#[derive(Debug, Clone)]
 pub(super) struct Proxy(pub Url);
 
 #[derive(Debug, thiserror::Error)]

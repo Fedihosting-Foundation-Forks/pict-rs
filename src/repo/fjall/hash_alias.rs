@@ -55,3 +55,11 @@ impl<'a> PathItem<'a> for HashAlias {
 impl<'a> PathNode<'a> for HashAlias {
     const NAME: &'static [u8] = b"hash-alias";
 }
+
+impl std::fmt::Debug for HashAlias {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.to_bytes().len().fmt(f)?;
+        self.0.fmt(f)?;
+        self.1.fmt(f)
+    }
+}

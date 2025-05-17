@@ -1586,6 +1586,11 @@ pub(super) struct Fjall {
     #[arg(short, long)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) fjall_path: Option<PathBuf>,
+
+    /// A file to dump debug representations of keys and values from the DB
+    #[arg(short, long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) debug_dump_db_path: Option<PathBuf>,
 }
 
 /// Configuration for the postgres-backed data repository

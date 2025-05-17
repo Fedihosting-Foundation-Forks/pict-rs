@@ -916,8 +916,8 @@ impl Repo {
 
                 Ok(Self::Postgres(repo))
             }
-            config::Repo::Fjall(config::Fjall { fjall_path }) => {
-                let repo = self::fjall::FjallRepo::build(fjall_path)?;
+            config::Repo::Fjall(config) => {
+                let repo = self::fjall::FjallRepo::build(config)?;
 
                 Ok(Self::Fjall(repo))
             }

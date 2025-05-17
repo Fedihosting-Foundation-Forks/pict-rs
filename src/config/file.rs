@@ -528,4 +528,5 @@ pub(crate) struct Postgres {
 #[serde(rename_all = "snake_case")]
 pub(crate) struct Fjall {
     pub(crate) fjall_path: PathBuf,
+    pub(crate) debug_dump_db_path: Option<PathBuf>,
 }

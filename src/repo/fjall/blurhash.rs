@@ -34,3 +34,9 @@ impl<'a> PathItem<'a> for Blurhash {
 impl<'a> PathNode<'a> for Blurhash {
     const NAME: &'static [u8] = b"blurhash";
 }
+
+impl std::fmt::Debug for Blurhash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}

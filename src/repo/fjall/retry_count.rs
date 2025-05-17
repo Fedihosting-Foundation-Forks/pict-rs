@@ -3,6 +3,7 @@ use std::borrow::Cow;
 
 use super::FjallError;
 
+#[derive(Debug)]
 pub(super) struct RetryCount(pub u64);
 
 impl<'a> PathItem<'a> for RetryCount {

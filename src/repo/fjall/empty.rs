@@ -27,3 +27,9 @@ impl<'a> PathItem<'a> for Empty {
 impl<'a> PathNode<'a> for Empty {
     const NAME: &'static [u8] = b"empty";
 }
+
+impl std::fmt::Debug for Empty {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<empty>")
+    }
+}

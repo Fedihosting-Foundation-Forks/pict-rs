@@ -4,7 +4,11 @@ use time::{error::ComponentRange, OffsetDateTime};
 
 #[derive(Clone)]
 pub(super) struct Timestamp(pub OffsetDateTime, pub Vec<u8>);
+
+#[derive(Clone)]
 pub(super) struct Created(pub Timestamp);
+
+#[derive(Clone)]
 pub(super) struct Accessed(pub Timestamp);
 
 #[derive(Debug, thiserror::Error)]
@@ -75,4 +79,23 @@ impl<'a> PathNode<'a> for Created {
 
 impl<'a> PathNode<'a> for Accessed {
     const NAME: &'static [u8] = b"accessed";
+}
+
+impl std::fmt::Debug for Timestamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)?;
+        hex::encode(&self.1).fmt(f)
+    }
+}
+
+impl std::fmt::Debug for Created {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::fmt::Debug for Accessed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
 }

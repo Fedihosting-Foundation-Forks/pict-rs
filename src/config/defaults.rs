@@ -464,6 +464,7 @@ impl From<crate::config::commandline::Fjall> for crate::config::file::Fjall {
 
         Self {
             fjall_path: value.fjall_path.unwrap_or(defaults.fjall_path),
+            debug_dump_db_path: None,
         }
     }
 }

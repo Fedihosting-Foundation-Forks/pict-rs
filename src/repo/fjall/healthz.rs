@@ -51,3 +51,15 @@ impl<'a> PathNode<'a> for HealthzKey {
 impl<'a> PathNode<'a> for Healthz {
     const NAME: &'static [u8] = b"healthz";
 }
+
+impl std::fmt::Debug for HealthzKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("healthz-key")
+    }
+}
+
+impl std::fmt::Debug for Healthz {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}

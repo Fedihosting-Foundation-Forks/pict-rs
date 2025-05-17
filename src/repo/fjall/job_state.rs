@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::FjallError;
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum JobState {
     Pending,
     Running([u8; 24]),

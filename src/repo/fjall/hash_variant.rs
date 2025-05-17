@@ -60,6 +60,15 @@ impl<'a> PathItem<'a> for HashVariant {
         Ok(Self(hash, String::from(variant)))
     }
 }
+
 impl<'a> PathNode<'a> for HashVariant {
     const NAME: &'static [u8] = b"hash-variant";
+}
+
+impl std::fmt::Debug for HashVariant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.to_bytes().len().fmt(f)?;
+        self.0.fmt(f)?;
+        self.1.fmt(f)
+    }
 }

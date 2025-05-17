@@ -3,6 +3,7 @@ use std::borrow::Cow;
 
 use super::{FjallError, InnerUploadResult};
 
+#[derive(Debug)]
 pub(super) enum UploadValue {
     Pending,
     Result(InnerUploadResult),

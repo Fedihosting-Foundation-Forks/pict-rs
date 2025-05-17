@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use super::FjallError;
 
+#[derive(Debug)]
 pub(super) struct Job(pub Value);
 
 impl<'a> PathItem<'a> for Job {

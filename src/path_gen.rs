@@ -10,16 +10,72 @@ use std::{
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct PathGen;
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Prefix<Inner, Segment> {
     inner: Inner,
     segment: PhantomData<Segment>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Node<Inner, Segment> {
     inner: Inner,
     segment: Segment,
+}
+
+impl<'a, Inner, Segment> Debug for Prefix<Inner, Segment>
+where
+    Inner: Sealed + Debug,
+    Segment: PathNode<'a>,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:?}.{:?}",
+            self.inner,
+            String::from_utf8_lossy(Segment::NAME)
+        )
+    }
+}
+
+impl<'a, Segment> Debug for Prefix<PathGen, Segment>
+where
+    Segment: PathNode<'a>,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", String::from_utf8_lossy(Segment::NAME))
+    }
+}
+
+impl<'a, Inner, Segment> Debug for Node<Inner, Segment>
+where
+    Inner: Sealed + Debug,
+    Segment: PathNode<'a>,
+    Segment: Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:?}.{:?}.{:?}",
+            self.inner,
+            String::from_utf8_lossy(Segment::NAME),
+            self.segment
+        )
+    }
+}
+
+impl<'a, Segment> Debug for Node<PathGen, Segment>
+where
+    Segment: PathNode<'a>,
+    Segment: Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:?}.{:?}",
+            String::from_utf8_lossy(Segment::NAME),
+            self.segment
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -173,7 +229,7 @@ mod hidden {
         fn construct(&self) -> Vec<u8>;
     }
 
-    pub(crate) trait DeconstructSealed {}
+    pub(crate) trait Sealed {}
 
     pub(crate) trait Deconstruct<'a, E> {
         fn deconstruct(s: &'a [u8]) -> Result<Self, E>
@@ -181,20 +237,20 @@ mod hidden {
             Self: Sized + 'a;
     }
 }
-use hidden::{Construct, Deconstruct, DeconstructSealed};
+use hidden::{Construct, Deconstruct, Sealed};
 
-impl<'a, Inner, N> DeconstructSealed for Node<Inner, N>
+impl<'a, Inner, N> Sealed for Node<Inner, N>
 where
-    Inner: DeconstructSealed,
+    Inner: Sealed,
     N: PathNode<'a>,
 {
 }
 
-impl<'a, N> DeconstructSealed for Node<PathGen, N> where N: PathNode<'a> {}
+impl<'a, N> Sealed for Node<PathGen, N> where N: PathNode<'a> {}
 
 impl<'a, E, Inner, N> Deconstruct<'a, E> for Node<Inner, N>
 where
-    Inner: Deconstruct<'a, E> + DeconstructSealed,
+    Inner: Deconstruct<'a, E> + Sealed,
     N: PathNode<'a>,
     E: From<<N as PathItem<'a>>::Error>,
     E: From<DeconstructError>,
@@ -243,17 +299,17 @@ where
     }
 }
 
-impl<'a, Inner, N> DeconstructSealed for Prefix<Inner, N>
+impl<'a, Inner, N> Sealed for Prefix<Inner, N>
 where
-    Inner: DeconstructSealed,
+    Inner: Sealed,
     N: PathNode<'a>,
 {
 }
-impl<'a, N> DeconstructSealed for Prefix<PathGen, N> where N: PathNode<'a> {}
+impl<'a, N> Sealed for Prefix<PathGen, N> where N: PathNode<'a> {}
 
 impl<'a, E, Inner, N> Deconstruct<'a, E> for Prefix<Inner, N>
 where
-    Inner: Deconstruct<'a, E> + DeconstructSealed,
+    Inner: Deconstruct<'a, E> + Sealed,
     N: PathNode<'a>,
     E: From<<N as PathItem<'a>>::Error>,
     E: From<DeconstructError>,

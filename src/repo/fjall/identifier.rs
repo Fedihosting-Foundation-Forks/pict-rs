@@ -14,10 +14,6 @@ impl Identifier {
 }
 
 impl MigratedIdentifier {
-    pub(super) fn empty_for_prefix() -> Self {
-        MigratedIdentifier(Identifier(Arc::from(String::new())))
-    }
-
     pub(super) fn new(identifier: &Arc<str>) -> Self {
         Self(Identifier::new(identifier))
     }
@@ -95,4 +91,22 @@ impl<'a> PathNode<'a> for MigratedIdentifier {
 
 impl<'a> PathNode<'a> for MotionIdentifier {
     const NAME: &'static [u8] = b"motion-identifier";
+}
+
+impl std::fmt::Debug for Identifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::fmt::Debug for MigratedIdentifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::fmt::Debug for MotionIdentifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
 }
