@@ -65,7 +65,7 @@ impl std::fmt::Debug for Setting {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::New(s) => f.write_str(s),
-            Self::Existing(s) => f.write_str(&s),
+            Self::Existing(s) => f.write_str(s),
         }
     }
 }
