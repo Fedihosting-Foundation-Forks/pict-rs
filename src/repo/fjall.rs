@@ -7,7 +7,9 @@ use crate::{
     stream::from_unsend_iterator,
 };
 use dashmap::DashMap;
-use fjall::{Config, TransactionalKeyspace, TransactionalPartitionHandle};
+use fjall::{
+    Config, PersistMode, TransactionalKeyspace, TransactionalPartitionHandle, WriteTransaction,
+};
 use futures_core::stream::LocalBoxStream;
 use std::{
     array::TryFromSliceError,
@@ -94,6 +96,12 @@ struct FjallInner {
     variant_process_map: DashMap<(Hash, String), time::OffsetDateTime>,
     healthz_count: Arc<AtomicU64>,
     db: TransactionalKeyspace,
+}
+
+impl FjallInner {
+    fn write_tx(&self) -> WriteTransaction<'_> {
+        self.db.write_tx().durability(Some(PersistMode::SyncAll))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -359,7 +367,7 @@ impl FullRepo for FjallRepo {
             let next = inner.healthz_count.fetch_add(1, Ordering::Relaxed);
             let mapping = HealthzMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.insert(&mut tx, HealthzKey, Healthz(next));
 
@@ -379,7 +387,7 @@ impl ProxyRepo for FjallRepo {
         alias: Alias,
     ) -> Result<Result<(), ProxyAlreadyExists>, RepoError> {
         self.op(move |inner| {
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             let mapping =
                 Bidirectional::new(&inner.partition, ProxyAliasMapping, AliasProxyMapping);
@@ -414,7 +422,7 @@ impl ProxyRepo for FjallRepo {
 
     async fn remove_relation(&self, alias: Alias) -> Result<(), RepoError> {
         self.op(move |inner| {
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             let mapping =
                 Bidirectional::new(&inner.partition, ProxyAliasMapping, AliasProxyMapping);
@@ -440,7 +448,7 @@ impl AliasAccessRepo for FjallRepo {
                 Bidirectional::new(&inner.partition, AliasAccessMapping, AccessAliasMapping);
             let value = Accessed(Timestamp(accessed, alias.to_bytes()));
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.overwrite(&mut tx, alias, value)?;
 
@@ -502,7 +510,7 @@ impl AliasAccessRepo for FjallRepo {
             let mapping =
                 Bidirectional::new(&inner.partition, AliasAccessMapping, AccessAliasMapping);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.remove(&mut tx, alias)?;
 
@@ -530,7 +538,7 @@ impl VariantAccessRepo for FjallRepo {
             let key = HashVariant(hash, variant);
             let value = Accessed(Timestamp(accessed, key.to_bytes().to_vec()));
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.overwrite(&mut tx, key, value)?;
 
@@ -604,7 +612,7 @@ impl VariantAccessRepo for FjallRepo {
 
             let key = HashVariant(hash, variant);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.remove(&mut tx, key)?;
 
@@ -661,7 +669,7 @@ impl UploadRepo for FjallRepo {
 
             let upload_id = UploadId::generate();
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.insert(&mut tx, upload_id, UploadValue::Pending);
 
@@ -717,7 +725,7 @@ impl UploadRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = UploadMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.remove(&mut tx, upload_id);
 
@@ -737,7 +745,7 @@ impl UploadRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = UploadMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.insert(&mut tx, upload_id, UploadValue::Result(result.into()));
 
@@ -787,7 +795,7 @@ impl QueueRepo for FjallRepo {
 
                 let id = JobId::gen();
 
-                let mut tx = inner.db.write_tx();
+                let mut tx = inner.write_tx();
 
                 let queue_job_key = QueueJobKey::new(queue_name, id);
 
@@ -857,7 +865,7 @@ impl QueueRepo for FjallRepo {
 
                         let new_state = JobState::running(worker_id);
 
-                        let mut tx = inner.db.write_tx();
+                        let mut tx = inner.write_tx();
 
                         let opt = state_mapping.write_get(&mut tx, job_key.clone())?;
 
@@ -914,7 +922,7 @@ impl QueueRepo for FjallRepo {
 
             let job_key = QueueJobKey::new(queue_name, job_id);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             if state_mapping.contains_key(&mut tx, job_key.clone())? {
                 state_mapping.insert(&mut tx, job_key, JobState::running(worker_id));
@@ -948,7 +956,7 @@ impl QueueRepo for FjallRepo {
 
                 let retry = matches!(job_status, JobResult::Failure);
 
-                let mut tx = inner.db.write_tx();
+                let mut tx = inner.write_tx();
 
                 let key = QueueJobKey::new(queue_name, job_id);
 
@@ -996,7 +1004,7 @@ impl SettingsRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = SettingsMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.insert(&mut tx, Setting::New(key), SettingsValue(value));
 
@@ -1036,7 +1044,7 @@ impl DetailsRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = IdentifierDetailsMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.insert(&mut tx, identifier, details);
 
@@ -1070,7 +1078,7 @@ impl DetailsRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = IdentifierDetailsMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.remove(&mut tx, identifier);
 
@@ -1111,7 +1119,7 @@ impl StoreMigrationRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = MigratedIdentifierMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.insert(&mut tx, key, value);
 
@@ -1149,7 +1157,7 @@ impl StoreMigrationRepo for FjallRepo {
             for res in mapping.prefix(&tx, None) {
                 let (key, _value) = res?;
 
-                let write_tx = maybe_write_tx.get_or_insert_with(move || inner.db.write_tx());
+                let write_tx = maybe_write_tx.get_or_insert_with(move || inner.write_tx());
 
                 mapping.remove(write_tx, key);
 
@@ -1258,7 +1266,7 @@ impl HashRepo for FjallRepo {
                 Bidirectional::new(&inner.partition, HashCreatedMapping, CreatedHashMapping);
             let identifier_mapping = HashIdentifierMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             if let Err(MappingAlreadyExists) =
                 created_mapping.insert_unique(&mut tx, hash.clone(), Created(created_key))?
@@ -1282,7 +1290,7 @@ impl HashRepo for FjallRepo {
         self.op(move |inner| {
             let identifier_mapping = HashIdentifierMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             identifier_mapping.insert(&mut tx, hash, identifier);
 
@@ -1312,7 +1320,7 @@ impl HashRepo for FjallRepo {
         self.op(move |inner| {
             let blurhash_mapping = HashBlurhashMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             blurhash_mapping.insert(&mut tx, hash, Blurhash(blurhash));
 
@@ -1348,7 +1356,7 @@ impl HashRepo for FjallRepo {
         self.op(move |inner| {
             let motion_identifier_mapping = HashMotionIdentifierMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             motion_identifier_mapping.insert(&mut tx, hash, motion_identifier);
 
@@ -1382,7 +1390,7 @@ impl HashRepo for FjallRepo {
             let blurhash_mapping = HashBlurhashMapping.tree(&inner.partition);
             let motion_identifier_mapping = HashMotionIdentifierMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             created_mapping.remove(&mut tx, hash.clone())?;
             identifier_mapping.remove(&mut tx, hash.clone());
@@ -1492,7 +1500,7 @@ impl VariantRepo for FjallRepo {
         self.op(move |inner| {
             let variant_identifier_mapping = HashVariantIdentifierMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             if variant_identifier_mapping.contains_key(&mut tx, key.clone())? {
                 tx.rollback();
@@ -1550,7 +1558,7 @@ impl VariantRepo for FjallRepo {
         self.op(move |inner| {
             let mapping = HashVariantIdentifierMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             mapping.remove(&mut tx, HashVariant(hash, variant));
 
@@ -1579,7 +1587,7 @@ impl AliasRepo for FjallRepo {
             let alias_hash_mapping = AliasHashMapping.tree(&inner.partition);
             let hash_alias_mapping = HashAliasMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             if alias_hash_mapping.contains_key(&mut tx, alias.clone())? {
                 tx.rollback();
@@ -1656,7 +1664,7 @@ impl AliasRepo for FjallRepo {
             let alias_hash_mapping = AliasHashMapping.tree(&inner.partition);
             let delete_token_mapping = AliasDeleteTokenMapping.tree(&inner.partition);
 
-            let mut tx = inner.db.write_tx();
+            let mut tx = inner.write_tx();
 
             if let Some(hash) = alias_hash_mapping.write_get(&mut tx, alias.clone())? {
                 alias_hash_mapping.remove(&mut tx, alias.clone());
