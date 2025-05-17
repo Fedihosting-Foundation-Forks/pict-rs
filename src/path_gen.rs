@@ -163,13 +163,6 @@ impl<Inner, Segment> Node<Inner, Segment> {
             segment: PhantomData,
         }
     }
-
-    pub(crate) fn to_bytes(&self) -> Vec<u8>
-    where
-        Self: Construct,
-    {
-        Construct::construct(self)
-    }
 }
 
 impl<Inner, Segment> Prefix<Inner, Segment> {

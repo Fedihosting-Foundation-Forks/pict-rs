@@ -1,8 +1,8 @@
 use super::{
     tree::Mapping as Map, Accessed, Alias, Blurhash, Created, DeleteToken, DetailsInner, Empty,
     FjallError, Hash, HashAlias, HashVariant, Healthz, HealthzKey, Identifier, Job, JobId,
-    JobState, MigratedIdentifier, MotionIdentifier, Proxy, Queue, QueueJobKey, RetryCount,
-    UniqueJob, UploadId, UploadValue, Variant,
+    JobState, MigratedIdentifier, MotionIdentifier, Proxy, Queue, QueueJobKey, RetryCount, Setting,
+    SettingsValue, UniqueJob, UploadId, UploadValue, Variant,
 };
 use crate::path_gen::{PathGen, PathItem};
 
@@ -22,6 +22,7 @@ pub(super) struct QueueUniqueJobMapping;
 pub(super) struct JobMapping;
 pub(super) struct JobStateMapping;
 pub(super) struct JobRetryMapping;
+pub(super) struct SettingsMapping;
 pub(super) struct IdentifierDetailsMapping;
 pub(super) struct MigratedIdentifierMapping;
 pub(super) struct HashIdentifierMapping;
@@ -48,6 +49,7 @@ enum FjallDebug {
     Job(JobMapping),
     JobState(JobStateMapping),
     JobRetry(JobRetryMapping),
+    Settings(SettingsMapping),
     IdentifierDetails(IdentifierDetailsMapping),
     MigratedIdentifier(MigratedIdentifierMapping),
     HashIdentifier(HashIdentifierMapping),
@@ -75,6 +77,7 @@ const MAPPINGS: &[FjallDebug] = &[
     FjallDebug::Job(JobMapping),
     FjallDebug::JobState(JobStateMapping),
     FjallDebug::JobRetry(JobRetryMapping),
+    FjallDebug::Settings(SettingsMapping),
     FjallDebug::IdentifierDetails(IdentifierDetailsMapping),
     FjallDebug::MigratedIdentifier(MigratedIdentifierMapping),
     FjallDebug::HashIdentifier(HashIdentifierMapping),
@@ -172,6 +175,11 @@ fn debug_key_value(key: &[u8], value: &[u8], f: &mut std::fmt::Formatter) -> std
                 }
             }
             JobRetry(m) => {
+                if let Some(res) = try_debug_key_value(m, key, value, f) {
+                    return res;
+                }
+            }
+            Settings(m) => {
                 if let Some(res) = try_debug_key_value(m, key, value, f) {
                     return res;
                 }
@@ -405,9 +413,15 @@ impl Map for QueueUniqueJobMapping {
     }
 
     fn key_prefix(&self, key: Option<Self::Key>) -> Vec<u8> {
-        let QueueJobKey(queue_name, _job_id) = key.expect("Key prefix supplied");
+        match key {
+            // Jobs in provided queue
+            Some(QueueJobKey(queue_name, _job_id)) => {
+                PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
+            }
 
-        PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
+            // All jobs
+            None => PathGen.prefix::<Queue<'static>>().to_bytes(),
+        }
     }
 
     fn parse_key_path(key_path_bytes: &[u8]) -> Result<Self::Key, Self::Error> {
@@ -453,9 +467,15 @@ impl Map for JobMapping {
     }
 
     fn key_prefix(&self, key: Option<Self::Key>) -> Vec<u8> {
-        let QueueJobKey(queue_name, _job_id) = key.expect("Key prefix supplied");
+        match key {
+            // Jobs in specific queue
+            Some(QueueJobKey(queue_name, _job_id)) => {
+                PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
+            }
 
-        PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
+            // All jobs
+            None => PathGen.prefix::<Queue<'static>>().to_bytes(),
+        }
     }
 
     fn parse_key_path(value_path: &[u8]) -> Result<Self::Key, Self::Error> {
@@ -501,9 +521,15 @@ impl Map for JobStateMapping {
     }
 
     fn key_prefix(&self, key: Option<Self::Key>) -> Vec<u8> {
-        let QueueJobKey(queue_name, _job_id) = key.expect("Key prefix supplied");
+        match key {
+            // Jobs in given queue
+            Some(QueueJobKey(queue_name, _job_id)) => {
+                PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
+            }
 
-        PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
+            // All jobs
+            None => PathGen.prefix::<Queue<'static>>().to_bytes(),
+        }
     }
 
     fn parse_key_path(value_path: &[u8]) -> Result<Self::Key, Self::Error> {
@@ -549,9 +575,15 @@ impl Map for JobRetryMapping {
     }
 
     fn key_prefix(&self, key: Option<Self::Key>) -> Vec<u8> {
-        let QueueJobKey(queue_name, _job_id) = key.expect("Key prefix supplied");
+        match key {
+            // Jobs in given queue
+            Some(QueueJobKey(queue_name, _job_id)) => {
+                PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
+            }
 
-        PathGen.push(Queue(queue_name)).prefix::<JobId>().to_bytes()
+            // All jobs
+            None => PathGen.prefix::<Queue<'static>>().to_bytes(),
+        }
     }
 
     fn parse_key_path(value_path: &[u8]) -> Result<Self::Key, Self::Error> {
@@ -581,6 +613,12 @@ impl Map for JobRetryMapping {
 
         Some(write!(f, "{key_path:?}"))
     }
+}
+
+impl Map for SettingsMapping {
+    type Error = FjallError;
+    type Key = Setting;
+    type Value = SettingsValue;
 }
 
 impl Map for IdentifierDetailsMapping {
@@ -627,9 +665,13 @@ impl Map for HashVariantIdentifierMapping {
     }
 
     fn key_prefix(&self, key: Option<Self::Key>) -> Vec<u8> {
-        let HashVariant(hash, _) = key.expect("Key prefix supplied");
+        match key {
+            // Variant Identifiers for given hash
+            Some(HashVariant(hash, _variant)) => PathGen.push(hash).prefix::<Variant>().to_bytes(),
 
-        PathGen.push(hash).prefix::<Variant>().to_bytes()
+            // All Variant identifiers
+            None => PathGen.prefix::<Hash>().to_bytes(),
+        }
     }
 
     fn parse_key_path(key_path_bytes: &[u8]) -> Result<Self::Key, Self::Error> {
@@ -677,9 +719,13 @@ impl Map for HashAliasMapping {
     }
 
     fn key_prefix(&self, key: Option<Self::Key>) -> Vec<u8> {
-        let HashAlias(hash, _alias) = key.expect("Key prefix supplied");
+        match key {
+            // Aliases for given hash
+            Some(HashAlias(hash, _alias)) => PathGen.push(hash).prefix::<Alias>().to_bytes(),
 
-        PathGen.push(hash).prefix::<Alias>().to_bytes()
+            // All aliases
+            None => PathGen.prefix::<Hash>().to_bytes(),
+        }
     }
 
     fn parse_key_path(key_path_bytes: &[u8]) -> Result<Self::Key, Self::Error> {

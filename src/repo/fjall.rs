@@ -2,7 +2,7 @@ use crate::{
     details::DetailsInner,
     error_code::{ErrorCode, OwnedErrorCode},
     future::WithPollTimer,
-    path_gen::{DeconstructError, PathGen, PathItem},
+    path_gen::{DeconstructError, PathItem},
     serde_str::Serde,
     stream::from_unsend_iterator,
 };
@@ -73,9 +73,9 @@ use proxy::{Proxy, ProxyError};
 use queue::Queue;
 use queue_job_key::{QueueJobKey, QueueJobKeyError};
 use retry_count::RetryCount;
-use settings::Setting;
+use settings::{Setting, SettingsValue};
 use timestamp::{Accessed, Created, TimeError, Timestamp};
-use tree::Mapping as _;
+use tree::Mapping;
 use unique_job::UniqueJob;
 use upload_value::UploadValue;
 use variant::Variant;
@@ -158,6 +158,9 @@ pub(crate) enum FjallError {
     #[error("Invalid retry count")]
     RetryCount(#[source] TryFromSliceError),
 
+    #[error("Invalid setting")]
+    Setting(#[source] Utf8Error),
+
     #[error("Invalid timestamp")]
     Timestamp(#[from] TimeError),
 
@@ -201,6 +204,7 @@ impl FjallError {
             | Self::Queue(_)
             | Self::QueueJob(_)
             | Self::RetryCount(_)
+            | Self::Setting(_)
             | Self::Timestamp(_)
             | Self::UniqueJob(_)
             | Self::UploadId(_)
@@ -751,11 +755,11 @@ impl UploadRepo for FjallRepo {
 impl QueueRepo for FjallRepo {
     async fn queue_length(&self) -> Result<u64, RepoError> {
         self.op(move |inner| {
+            let job_mapping = JobMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let jobs_prefix = PathGen.prefix::<Queue<'static>>().to_bytes();
-
-            let length = tx.prefix(&inner.partition, jobs_prefix).count();
+            let length = job_mapping.prefix(&tx, None).count();
 
             Ok(length as _)
         })
@@ -990,11 +994,11 @@ impl SettingsRepo for FjallRepo {
     #[tracing::instrument(level = "trace", skip(self, value))]
     async fn set(&self, key: &'static str, value: Arc<[u8]>) -> Result<(), RepoError> {
         self.op(move |inner| {
+            let mapping = SettingsMapping.tree(&inner.partition);
+
             let mut tx = inner.db.write_tx();
 
-            let settings_key = PathGen.push(Setting::New(key)).to_bytes();
-
-            tx.insert(&inner.partition, settings_key, value);
+            mapping.insert(&mut tx, Setting::New(key), SettingsValue(value));
 
             tx.commit()?;
 
@@ -1006,13 +1010,13 @@ impl SettingsRepo for FjallRepo {
     #[tracing::instrument(level = "trace", skip(self))]
     async fn get(&self, key: &'static str) -> Result<Option<Arc<[u8]>>, RepoError> {
         self.op(move |inner| {
+            let mapping = SettingsMapping.tree(&inner.partition);
+
             let tx = inner.db.read_tx();
 
-            let settings_key = PathGen.push(Setting::New(key)).to_bytes();
+            let opt = mapping.get(&tx, Setting::New(key))?;
 
-            let opt = tx.get(&inner.partition, settings_key)?;
-
-            Ok(opt.map(|slice| Arc::from(slice.to_vec())))
+            Ok(opt.map(|SettingsValue(v)| v))
         })
         .await
     }
