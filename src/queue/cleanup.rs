@@ -124,17 +124,14 @@ async fn hash(repo: &ArcRepo, hash: Hash) -> JobResult {
         return Ok(());
     }
 
-    let mut idents = repo
-        .variants(hash.clone())
-        .await
-        .retry()?
-        .into_iter()
-        .map(|(_, v)| v)
-        .collect::<Vec<_>>();
-    idents.extend(repo.identifier(hash.clone()).await.retry()?);
-    idents.extend(repo.motion_identifier(hash.clone()).await.retry()?);
+    hash_variant(repo, hash.clone(), None).await.retry()?;
 
-    for identifier in idents {
+    let associated_idents = [
+        repo.identifier(hash.clone()).await.retry()?,
+        repo.motion_identifier(hash.clone()).await.retry()?,
+    ];
+
+    for identifier in associated_idents.into_iter().flatten() {
         super::cleanup_identifier(repo, &identifier).await.retry()?;
     }
 

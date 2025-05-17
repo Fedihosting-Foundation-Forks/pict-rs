@@ -1396,19 +1396,7 @@ impl HashRepo for SledRepo {
         let hashes_inverse = self.hashes_inverse.clone();
         let hash_identifiers = self.hash_identifiers.clone();
         let hash_motion_identifiers = self.hash_motion_identifiers.clone();
-        let hash_variant_identifiers = self.hash_variant_identifiers.clone();
         let hash_blurhashes = self.hash_blurhashes.clone();
-
-        let hash2 = hash.clone();
-        let variant_keys = b!(self.hash_variant_identifiers, {
-            let v = hash_variant_identifiers
-                .scan_prefix(hash2)
-                .keys()
-                .filter_map(Result::ok)
-                .collect::<Vec<_>>();
-
-            Ok(v) as Result<Vec<_>, SledError>
-        });
 
         let res = crate::sync::spawn_blocking("sled-io", move || {
             (
@@ -1416,7 +1404,6 @@ impl HashRepo for SledRepo {
                 &hashes_inverse,
                 &hash_identifiers,
                 &hash_motion_identifiers,
-                &hash_variant_identifiers,
                 &hash_blurhashes,
             )
                 .transaction(
@@ -1425,7 +1412,6 @@ impl HashRepo for SledRepo {
                         hashes_inverse,
                         hash_identifiers,
                         hash_motion_identifiers,
-                        hash_variant_identifiers,
                         hash_blurhashes,
                     )| {
                         if let Some(value) = hashes.remove(&hash)? {
@@ -1434,10 +1420,6 @@ impl HashRepo for SledRepo {
 
                         hash_identifiers.remove(&hash)?;
                         hash_motion_identifiers.remove(&hash)?;
-
-                        for key in &variant_keys {
-                            hash_variant_identifiers.remove(key)?;
-                        }
 
                         hash_blurhashes.remove(&hash)?;
 

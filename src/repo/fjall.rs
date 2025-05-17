@@ -1377,23 +1377,13 @@ impl HashRepo for FjallRepo {
             let identifier_mapping = HashIdentifierMapping.tree(&inner.partition);
             let blurhash_mapping = HashBlurhashMapping.tree(&inner.partition);
             let motion_identifier_mapping = HashMotionIdentifierMapping.tree(&inner.partition);
-            let variant_identifier_mapping = HashVariantIdentifierMapping.tree(&inner.partition);
 
             let mut tx = inner.db.write_tx();
-
-            let variant_keys = variant_identifier_mapping
-                .prefix(&mut tx, Some(HashVariant(hash.clone(), String::new())))
-                .map(|res| res.map(|(k, _)| k))
-                .collect::<Result<Vec<_>, _>>()?;
 
             created_mapping.remove(&mut tx, hash.clone())?;
             identifier_mapping.remove(&mut tx, hash.clone());
             blurhash_mapping.remove(&mut tx, hash.clone());
             motion_identifier_mapping.remove(&mut tx, hash);
-
-            for key in variant_keys {
-                variant_identifier_mapping.remove(&mut tx, key);
-            }
 
             tx.commit()?;
 
