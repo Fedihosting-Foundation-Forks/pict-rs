@@ -69,7 +69,7 @@ impl<'a, M> Tree<'a, M> {
     where
         M: Mapping,
     {
-        Ok(self.read_prefix(transaction, prefix_key).count())
+        Ok(self.prefix(transaction, prefix_key).count())
     }
 
     pub(super) fn insert(&self, transaction: &mut WriteTransaction, key: M::Key, value: M::Value)
@@ -142,36 +142,11 @@ impl<'a, M> Tree<'a, M> {
         transaction.remove(self.partition, self.mapping.key_path(key));
     }
 
-    pub(super) fn read_prefix<'b>(
+    pub(super) fn prefix<'b>(
         &'b self,
         transaction: &'b ReadTransaction,
         key: Option<M::Key>,
     ) -> impl DoubleEndedIterator<Item = Result<(M::Key, M::Value), M::Error>> + 'static
-    where
-        M: Mapping,
-    {
-        transaction
-            .prefix(self.partition, self.mapping.key_prefix(key))
-            .filter_map(|res| {
-                res.map_err(M::Error::from)
-                    .and_then(|(key_slice, value_slice)| {
-                        if let Ok(key) = M::parse_key_path(&key_slice) {
-                            let value = M::Value::parse(Cow::Owned(value_slice.to_vec()))?;
-
-                            Ok(Some((key, value)))
-                        } else {
-                            Ok(None)
-                        }
-                    })
-                    .transpose()
-            })
-    }
-
-    pub(super) fn prefix<'b>(
-        &'b self,
-        transaction: &'b mut WriteTransaction,
-        key: Option<M::Key>,
-    ) -> impl DoubleEndedIterator<Item = Result<(M::Key, M::Value), M::Error>> + 'b
     where
         M: Mapping,
     {

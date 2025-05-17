@@ -841,7 +841,7 @@ impl QueueRepo for FjallRepo {
 
                     let queue_prefix = QueueJobKey::prefix(queue_name);
 
-                    for res in state_mapping.read_prefix(&read_tx, Some(queue_prefix)) {
+                    for res in state_mapping.prefix(&read_tx, Some(queue_prefix)) {
                         let (job_key, previous_state) = res?;
 
                         if !previous_state.is_pending()
@@ -1087,7 +1087,7 @@ impl StoreMigrationRepo for FjallRepo {
             let tx = inner.db.read_tx();
 
             let nonempty = mapping
-                .read_prefix(&tx, None)
+                .prefix(&tx, None)
                 .filter_map(Result::ok)
                 .any(|_| true);
 
@@ -1142,7 +1142,7 @@ impl StoreMigrationRepo for FjallRepo {
             let mut maybe_write_tx = None;
             let mut count = 0;
 
-            for res in mapping.read_prefix(&tx, None) {
+            for res in mapping.prefix(&tx, None) {
                 let (key, _value) = res?;
 
                 let write_tx = maybe_write_tx.get_or_insert_with(move || inner.db.write_tx());
@@ -1530,7 +1530,7 @@ impl VariantRepo for FjallRepo {
             let tx = inner.db.read_tx();
 
             mapping
-                .read_prefix(&tx, Some(HashVariant(hash, String::new())))
+                .prefix(&tx, Some(HashVariant(hash, String::new())))
                 .map(|res| {
                     res.map(|(HashVariant(_, variant), Identifier(identifier))| {
                         (variant, identifier)
@@ -1633,7 +1633,7 @@ impl AliasRepo for FjallRepo {
             let tx = inner.db.read_tx();
 
             hash_alias_mapping
-                .read_prefix(
+                .prefix(
                     &tx,
                     Some(HashAlias(hash, Alias::generate(".whatevs".into()))),
                 )
