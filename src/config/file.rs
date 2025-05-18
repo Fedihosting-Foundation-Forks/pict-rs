@@ -98,7 +98,6 @@ pub(crate) struct ObjectStorage {
     /// storage.
     ///
     /// Some implementations don't support tags so this isn't enabled by default.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) tag_healthz: bool,
 }
 

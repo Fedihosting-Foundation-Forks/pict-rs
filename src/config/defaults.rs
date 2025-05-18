@@ -211,6 +211,7 @@ pub(super) struct FilesystemDefaults {
 #[serde(rename_all = "snake_case")]
 pub(super) struct ObjectStorageDefaults {
     pub(super) client_timeout: u64,
+    pub(super) tag_healthz: bool,
 }
 
 impl Default for ServerDefaults {
@@ -406,7 +407,10 @@ impl Default for FilesystemDefaults {
 
 impl Default for ObjectStorageDefaults {
     fn default() -> Self {
-        Self { client_timeout: 30 }
+        Self {
+            client_timeout: 30,
+            tag_healthz: false,
+        }
     }
 }
 
