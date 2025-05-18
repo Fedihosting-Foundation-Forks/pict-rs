@@ -1,7 +1,8 @@
 #![cfg(system_deps)]
 
 use common::{
-    pict_rs_test_config, upload_form, with_pict_rs, OkString, PictRsResult, UploadResponse,
+    pict_rs_fjall_config, pict_rs_test_config, upload_form, with_pict_rs, OkString, PictRsResult,
+    UploadResponse,
 };
 
 mod common;
@@ -20,70 +21,80 @@ struct Upload {
 }
 
 #[test]
-fn can_upload_and_download_file() {
-    let address = "127.0.0.1:8090";
+fn sled_can_upload_and_download_file() {
+    let address = "127.0.0.1:9500";
 
     let config = pict_rs_test_config(address);
 
-    with_pict_rs(config, || async {
-        let client = reqwest::Client::new();
+    with_pict_rs(config, || can_upload_and_download_file(address)).unwrap();
+}
 
-        let form = upload_form(["./client-examples/earth.gif"]).await;
+#[test]
+fn fjall_can_upload_and_download_file() {
+    let address = "127.0.0.1:9501";
 
+    let config = pict_rs_fjall_config(address);
+
+    with_pict_rs(config, || can_upload_and_download_file(address)).unwrap();
+}
+
+async fn can_upload_and_download_file(address: &'static str) {
+    let client = reqwest::Client::new();
+
+    let form = upload_form(["./client-examples/earth.gif"]).await;
+
+    let response = client
+        .post(format!("http://{address}/image/backgrounded"))
+        .multipart(form)
+        .send()
+        .await
+        .expect("send request");
+
+    let backgrounded = response
+        .json::<PictRsResult<BackgroundResponse>>()
+        .await
+        .expect("valid response")
+        .unwrap();
+
+    assert_eq!(backgrounded.uploads.len(), 1);
+
+    let upload_id = &backgrounded.uploads[0].upload_id;
+
+    let response = loop {
         let response = client
-            .post(format!("http://{address}/image/backgrounded"))
-            .multipart(form)
+            .get(format!(
+                "http://{address}/image/backgrounded/claim?upload_id={upload_id}"
+            ))
             .send()
             .await
             .expect("send request");
 
-        let backgrounded = response
-            .json::<PictRsResult<BackgroundResponse>>()
-            .await
-            .expect("valid response")
-            .unwrap();
+        if response.status() == 200 {
+            break response;
+        }
 
-        assert_eq!(backgrounded.uploads.len(), 1);
+        assert!(response.status().is_success());
+    };
 
-        let upload_id = &backgrounded.uploads[0].upload_id;
+    let upload = response
+        .json::<PictRsResult<UploadResponse>>()
+        .await
+        .expect("valid response")
+        .unwrap();
 
-        let response = loop {
-            let response = client
-                .get(format!(
-                    "http://{address}/image/backgrounded/claim?upload_id={upload_id}"
-                ))
-                .send()
-                .await
-                .expect("send request");
+    assert_eq!(upload.files.len(), 1);
 
-            if response.status() == 200 {
-                break response;
-            }
+    let alias = &upload.files[0].file;
 
-            assert!(response.status().is_success());
-        };
+    let response = client
+        .get(format!("http://{address}/image/original/{alias}"))
+        .send()
+        .await
+        .expect("download file");
 
-        let upload = response
-            .json::<PictRsResult<UploadResponse>>()
-            .await
-            .expect("valid response")
-            .unwrap();
+    assert!(response.status().is_success(), "download failed");
 
-        assert_eq!(upload.files.len(), 1);
+    let length = response.bytes().await.expect("downlaod bytes").len();
 
-        let alias = &upload.files[0].file;
-
-        let response = client
-            .get(format!("http://{address}/image/original/{alias}"))
-            .send()
-            .await
-            .expect("download file");
-
-        assert!(response.status().is_success(), "download failed");
-
-        let length = response.bytes().await.expect("downlaod bytes").len();
-
-        assert!(length > 0);
-    })
-    .unwrap();
+    assert!(length > 0);
 }

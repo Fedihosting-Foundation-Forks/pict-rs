@@ -243,7 +243,10 @@ where
 
     save_upload(&mut session, state, hash.clone(), &identifier).await?;
 
-    state.repo.relate_details(&identifier, &details).await?;
+    // only relate details for new uploads
+    if let Some(identifier) = &session.identifier {
+        state.repo.relate_details(identifier, &details).await?;
+    }
 
     if let Some(alias) = declared_alias {
         session.add_existing_alias(hash, alias).await?

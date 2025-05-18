@@ -17,6 +17,7 @@ use std::{fmt::Debug, sync::Arc};
 use url::Url;
 use uuid::Uuid;
 
+pub(crate) mod fjall;
 pub(crate) mod postgres;
 pub(crate) mod sled;
 
@@ -31,6 +32,7 @@ pub(crate) type ArcRepo = Arc<dyn FullRepo>;
 #[derive(Clone, Debug)]
 pub(crate) enum Repo {
     Sled(self::sled::SledRepo),
+    Fjall(self::fjall::FjallRepo),
     Postgres(self::postgres::PostgresRepo),
 }
 
@@ -74,6 +76,9 @@ pub(crate) enum RepoError {
     #[error("Error in postgres")]
     PostgresError(#[from] crate::repo::postgres::PostgresError),
 
+    #[error("Error in fjall")]
+    FjallError(#[from] crate::repo::fjall::FjallError),
+
     #[error("Upload was already claimed")]
     AlreadyClaimed,
 
@@ -86,6 +91,7 @@ impl RepoError {
         match self {
             Self::SledError(e) => e.error_code(),
             Self::PostgresError(e) => e.error_code(),
+            Self::FjallError(e) => e.error_code(),
             Self::AlreadyClaimed => ErrorCode::ALREADY_CLAIMED,
             Self::Canceled => ErrorCode::PANIC,
         }
@@ -910,6 +916,11 @@ impl Repo {
 
                 Ok(Self::Postgres(repo))
             }
+            config::Repo::Fjall(config) => {
+                let repo = self::fjall::FjallRepo::build(config)?;
+
+                Ok(Self::Fjall(repo))
+            }
         }
     }
 
@@ -917,6 +928,7 @@ impl Repo {
         match self {
             Self::Sled(sled_repo) => Arc::new(sled_repo.clone()),
             Self::Postgres(postgres_repo) => Arc::new(postgres_repo.clone()),
+            Self::Fjall(fjall_repo) => Arc::new(fjall_repo.clone()),
         }
     }
 }

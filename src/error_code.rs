@@ -50,6 +50,9 @@ impl ErrorCode {
         code: "already-claimed",
     };
     pub(crate) const SLED_ERROR: ErrorCode = ErrorCode { code: "sled-error" };
+    pub(crate) const FJALL_ERROR: ErrorCode = ErrorCode {
+        code: "fjall-error",
+    };
     pub(crate) const POSTGRES_ERROR: ErrorCode = ErrorCode {
         code: "postgres-error",
     };

@@ -75,7 +75,11 @@ impl NotificationEntry {
         &mut self,
         duration: Duration,
     ) -> impl Future<Output = Result<(), tokio::time::error::Elapsed>> + '_ {
-        self.inner.notify.notified().with_timeout(duration)
+        self.notified().with_timeout(duration)
+    }
+
+    pub(crate) fn notified(&mut self) -> impl Future<Output = ()> + '_ {
+        self.inner.notify.notified()
     }
 }
 

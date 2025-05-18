@@ -1219,12 +1219,6 @@ impl HashRepo for PostgresRepo {
 
         conn.transaction(|conn| {
             Box::pin(async move {
-                diesel::delete(schema::variants::dsl::variants)
-                    .filter(schema::variants::dsl::hash.eq(&input_hash))
-                    .execute(conn)
-                    .with_metrics(crate::init_metrics::POSTGRES_VARIANTS_CLEANUP)
-                    .await?;
-
                 diesel::delete(schema::hashes::dsl::hashes)
                     .filter(schema::hashes::dsl::hash.eq(&input_hash))
                     .execute(conn)

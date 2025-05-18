@@ -2,14 +2,36 @@
 
 use std::collections::HashMap;
 
-use common::{pict_rs_test_config, upload_form, with_pict_rs, PictRsResult, UploadResponse};
+use common::{
+    pict_rs_fjall_config, pict_rs_test_config, upload_form, with_pict_rs, PictRsResult,
+    UploadResponse,
+};
 
 mod common;
 
 #[test]
-fn reads_image_details_from_uploads() {
+fn sled_reads_image_details_from_uploads() {
     let address = "127.0.0.1:9300";
 
+    let mut config = pict_rs_test_config(address);
+
+    config["server"]["max_file_count"] = 10.into();
+
+    with_pict_rs(config, || reads_image_details_from_uploads(address)).unwrap();
+}
+
+#[test]
+fn fjall_reads_image_details_from_uploads() {
+    let address = "127.0.0.1:9301";
+
+    let mut config = pict_rs_fjall_config(address);
+
+    config["server"]["max_file_count"] = 10.into();
+
+    with_pict_rs(config, || reads_image_details_from_uploads(address)).unwrap();
+}
+
+async fn reads_image_details_from_uploads(address: &'static str) {
     struct Case {
         file: &'static str,
         width: u16,
@@ -96,40 +118,33 @@ fn reads_image_details_from_uploads() {
         },
     ];
 
-    let mut config = pict_rs_test_config(address);
+    let client = reqwest::Client::new();
 
-    config["server"]["max_file_count"] = 10.into();
+    let form = upload_form(cases.iter().map(|c| c.file)).await;
 
-    with_pict_rs(config, || async {
-        let client = reqwest::Client::new();
+    let response = client
+        .post(format!("http://{address}/image"))
+        .multipart(form)
+        .send()
+        .await
+        .expect("send request");
 
-        let form = upload_form(cases.iter().map(|c| c.file)).await;
+    let upload = response
+        .json::<PictRsResult<UploadResponse>>()
+        .await
+        .expect("valid response")
+        .unwrap();
 
-        let response = client
-            .post(format!("http://{address}/image"))
-            .multipart(form)
-            .send()
-            .await
-            .expect("send request");
+    let cases = cases
+        .iter()
+        .map(|c| (c.blurhash, c))
+        .collect::<HashMap<_, _>>();
 
-        let upload = response
-            .json::<PictRsResult<UploadResponse>>()
-            .await
-            .expect("valid response")
-            .unwrap();
+    for file in upload.files.iter() {
+        let case = cases
+            .get(file.details.blurhash.as_str())
+            .expect("blurhash in cases");
 
-        let cases = cases
-            .iter()
-            .map(|c| (c.blurhash, c))
-            .collect::<HashMap<_, _>>();
-
-        for file in upload.files.iter() {
-            let case = cases
-                .get(file.details.blurhash.as_str())
-                .expect("blurhash in cases");
-
-            case.check(&file.details);
-        }
-    })
-    .unwrap();
+        case.check(&file.details);
+    }
 }

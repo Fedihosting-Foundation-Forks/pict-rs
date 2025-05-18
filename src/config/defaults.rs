@@ -163,6 +163,9 @@ struct RepoDefaults {
 
     #[serde(flatten)]
     postgres_defaults: PostgresDefaults,
+
+    #[serde(flatten)]
+    fjall_defaults: FjallDefaults,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -177,6 +180,12 @@ pub(super) struct SledDefaults {
 #[serde(rename_all = "snake_case")]
 pub(super) struct PostgresDefaults {
     use_tls: bool,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct FjallDefaults {
+    fjall_path: PathBuf,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -354,6 +363,7 @@ impl Default for RepoDefaults {
             type_: String::from("sled"),
             sled_defaults: SledDefaults::default(),
             postgres_defaults: PostgresDefaults::default(),
+            fjall_defaults: FjallDefaults::default(),
         }
     }
 }
@@ -364,6 +374,14 @@ impl Default for SledDefaults {
             path: PathBuf::from(String::from("/mnt/sled-repo")),
             cache_capacity: 1024 * 1024 * 64,
             export_path: PathBuf::from(String::from("/mnt/exports")),
+        }
+    }
+}
+
+impl Default for FjallDefaults {
+    fn default() -> Self {
+        Self {
+            fjall_path: PathBuf::from(String::from("/mnt/fjall-repo")),
         }
     }
 }
@@ -440,6 +458,17 @@ impl From<crate::config::commandline::Postgres> for crate::config::file::Postgre
     }
 }
 
+impl From<crate::config::commandline::Fjall> for crate::config::file::Fjall {
+    fn from(value: crate::config::commandline::Fjall) -> Self {
+        let defaults = FjallDefaults::default();
+
+        Self {
+            fjall_path: value.fjall_path.unwrap_or(defaults.fjall_path),
+            debug_dump_db_path: None,
+        }
+    }
+}
+
 impl From<crate::config::commandline::Sled> for crate::config::file::Repo {
     fn from(value: crate::config::commandline::Sled) -> Self {
         Self::Sled(value.into())
@@ -449,5 +478,11 @@ impl From<crate::config::commandline::Sled> for crate::config::file::Repo {
 impl From<crate::config::commandline::Postgres> for crate::config::file::Repo {
     fn from(value: crate::config::commandline::Postgres) -> Self {
         Self::Postgres(value.into())
+    }
+}
+
+impl From<crate::config::commandline::Fjall> for crate::config::file::Repo {
+    fn from(value: crate::config::commandline::Fjall) -> Self {
+        Self::Fjall(value.into())
     }
 }

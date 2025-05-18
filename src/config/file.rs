@@ -115,6 +115,7 @@ impl From<crate::config::primitives::ObjectStorage> for ObjectStorage {
 pub(crate) enum Repo {
     Sled(Sled),
     Postgres(Postgres),
+    Fjall(Fjall),
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -521,4 +522,11 @@ pub(crate) struct Postgres {
     pub(crate) url: Url,
     pub(crate) use_tls: bool,
     pub(crate) certificate_file: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) struct Fjall {
+    pub(crate) fjall_path: PathBuf,
+    pub(crate) debug_dump_db_path: Option<PathBuf>,
 }
