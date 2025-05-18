@@ -274,7 +274,7 @@ pict-rs offers the following endpoints:
     The format is the same as in the process.{ext} endpoint. The images uploaded with these steps
     provided will be processed before saving.
 
-    This endpoint returns the following JSON structure on success with a 201 Created status
+    This endpoint returns the following JSON structure on success with a `201 Created` status
     ```json
     {
         "files": [
@@ -323,7 +323,7 @@ pict-rs offers the following endpoints:
 - `POST /image/backgrounded?{args}` Upload an image, like the `/image` endpoint, but don't wait to validate and process it.
     The {args} query is the same format is the inline image upload endpoint.
 
-    This endpoint returns the following JSON structure on success with a 202 Accepted status
+    This endpoint returns the following JSON structure on success with a `202 Accepted` status
     ```json
     {
         "uploads": [
@@ -337,6 +337,7 @@ pict-rs offers the following endpoints:
         "msg": "ok"
     }
     ```
+
 - `GET /image/download?url={url}&backgrounded=(true|false)` Download an image
     from a remote server, returning the same JSON payload as the `POST /image` endpoint by default.
 
@@ -344,6 +345,7 @@ pict-rs offers the following endpoints:
     response json will be the same as the `POST /image/backgrounded` endpoint.
 
 - `GET /image/backgrounded/claim?upload_id={uuid}` Wait for a backgrounded upload to complete, claiming it's result
+
     Possible results:
     - `200 Ok` (validation and ingest complete):
         ```json
