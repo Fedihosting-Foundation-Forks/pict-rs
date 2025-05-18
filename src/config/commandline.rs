@@ -1557,6 +1557,13 @@ struct ObjectStorage {
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
     client_timeout: Option<u64>,
+
+    /// Whether to add the pict-rs:health-check tag to the health-check file in object storage
+    ///
+    /// This defaults to false
+    #[arg(long)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    tag_healthz: bool,
 }
 
 /// Configuration for the sled-backed data repository

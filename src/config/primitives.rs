@@ -202,6 +202,11 @@ pub(crate) struct ObjectStorage {
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) public_endpoint: Option<Url>,
+
+    /// Whether to tag the health-check file with pict-rs:health-check
+    #[arg(long)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) tag_healthz: bool,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]

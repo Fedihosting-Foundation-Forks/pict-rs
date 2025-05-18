@@ -87,8 +87,19 @@ pub(crate) struct ObjectStorage {
     /// This defaults to 30 seconds
     pub(crate) client_timeout: u64,
 
+    /// the public web url of the object storage, if available.
+    ///
+    /// pict-rs will redirect to the files in object storage rather than proxying files itself if
+    /// this is set
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) public_endpoint: Option<Url>,
+
+    /// Whether to tag the health-check file with 'pict-rs:health-check' when uploading to object
+    /// storage.
+    ///
+    /// Some implementations don't support tags so this isn't enabled by default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) tag_healthz: bool,
 }
 
 impl From<crate::config::primitives::ObjectStorage> for ObjectStorage {
@@ -105,6 +116,7 @@ impl From<crate::config::primitives::ObjectStorage> for ObjectStorage {
             session_token: value.session_token,
             client_timeout: value.client_timeout.unwrap_or(defaults.client_timeout),
             public_endpoint: value.public_endpoint,
+            tag_healthz: value.tag_healthz,
         }
     }
 }

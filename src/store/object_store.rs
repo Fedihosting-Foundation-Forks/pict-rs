@@ -8,7 +8,7 @@ use object_store::{
     aws::{AmazonS3, AmazonS3Builder},
     path::Path,
     Attribute, AttributeValue, Attributes, GetOptions, ObjectStore as ObjectStoreTrait, PutMode,
-    PutMultipartOpts, PutOptions, PutPayload, PutPayloadMut,
+    PutMultipartOpts, PutOptions, PutPayload, PutPayloadMut, TagSet,
 };
 use std::{sync::Arc, time::Duration};
 use streem::IntoStreamer;
@@ -58,6 +58,7 @@ impl From<JoinError> for ObjectError {
 pub(crate) struct ObjectStore {
     s3_client: Arc<AmazonS3>,
     public_endpoint: Option<Url>,
+    tag_healthz: bool,
 }
 
 #[tracing::instrument(level = "debug", skip(stream))]
@@ -102,6 +103,11 @@ impl From<BytesStream> for PutPayload {
 
 impl Store for ObjectStore {
     async fn health_check(&self) -> Result<(), StoreError> {
+        let mut tags = TagSet::default();
+        if self.tag_healthz {
+            tags.push("pict-rs", "health-check");
+        }
+
         let res = self
             .s3_client
             .put_opts(
@@ -109,6 +115,7 @@ impl Store for ObjectStore {
                 PutPayload::new(),
                 PutOptions {
                     mode: PutMode::Overwrite,
+                    tags,
                     ..Default::default()
                 },
             )
@@ -316,6 +323,7 @@ impl ObjectStore {
             session_token,
             client_timeout,
             public_endpoint,
+            tag_healthz,
         }: crate::config::ObjectStorage,
     ) -> Result<ObjectStore, StoreError> {
         let https = endpoint.scheme() == "https";
@@ -359,6 +367,7 @@ impl ObjectStore {
         Ok(ObjectStore {
             s3_client: Arc::new(s3_client),
             public_endpoint,
+            tag_healthz,
         })
     }
 

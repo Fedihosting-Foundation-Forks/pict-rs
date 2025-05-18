@@ -761,3 +761,10 @@ client_timeout = 30
 # client and pict-rs must not be configured to follow redirects, or else that server will fetch from
 # this public URL and serve the file itself.
 public_endpoint = "https://pict-rs.some.cdn.example.com/subpath/"
+
+## Optional: Whether to tag the health-check file with the tag pict-rs:health-check
+# environment variable: PICT_RS__STORE__TAG_HEALTHZ
+# default: false
+#
+# This is not enabled by default since many object storage implementations do not support tagsets
+tag_healthz = false
