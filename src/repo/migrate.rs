@@ -70,6 +70,11 @@ pub(crate) async fn migrate_repo(
         }
     }
 
+    // drain joinset
+    while set.join_next().await.is_some() {
+        tracing::trace!("migrate_repo: join looping");
+    }
+
     if let Some(generator_state) = old_repo.get(crate::NOT_FOUND_KEY).await? {
         new_repo
             .set(crate::NOT_FOUND_KEY, generator_state.to_vec().into())
@@ -217,13 +222,16 @@ async fn do_migrate_hash(old_repo: &ArcRepo, new_repo: &ArcRepo, hash: Hash) -> 
     };
 
     if let Some(details) = old_repo.details(&identifier).await? {
-        let _ = new_repo
+        if let Err(_already_exists) = new_repo
             .create_hash_with_timestamp(hash.clone(), &identifier, details.created_at())
-            .await?;
+            .await?
+        {
+            tracing::debug!("Hash {hash:?} already exists");
+        }
 
         new_repo.relate_details(&identifier, &details).await?;
-    } else {
-        let _ = new_repo.create_hash(hash.clone(), &identifier).await?;
+    } else if let Err(_already_exists) = new_repo.create_hash(hash.clone(), &identifier).await? {
+        tracing::debug!("Hash {hash:?} already exists");
     }
 
     if let Some(identifier) = old_repo.motion_identifier(hash.clone()).await? {
@@ -236,18 +244,27 @@ async fn do_migrate_hash(old_repo: &ArcRepo, new_repo: &ArcRepo, hash: Hash) -> 
         }
     }
 
+    let mut aliases_count = 0;
     for alias in old_repo.aliases_for_hash(hash.clone()).await? {
         let delete_token = old_repo
             .delete_token(&alias)
             .await?
             .unwrap_or_else(DeleteToken::generate);
-        let _ = new_repo
+        if let Err(_already_exists) = new_repo
             .create_alias(&alias, &delete_token, hash.clone())
-            .await?;
+            .await?
+        {
+            tracing::debug!("Alias {alias} already exists");
+        }
 
         if let Some(timestamp) = old_repo.alias_accessed_at(alias.clone()).await? {
             new_repo.set_accessed_alias(alias, timestamp).await?;
         }
+
+        aliases_count += 1;
+    }
+    if aliases_count == 0 {
+        tracing::warn!("No aliases for hash {hash:?}");
     }
 
     for (variant, identifier) in old_repo.variants(hash.clone()).await? {
