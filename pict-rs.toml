@@ -622,7 +622,7 @@ crf_2160 = 15
 # environment variable: PICTRS__REPO__TYPE
 # default: sled
 #
-# available options: sled, postgres
+# available options: sled, postgres, fjall
 type = 'sled'
 
 ## Optional: path to sled repository
@@ -650,7 +650,7 @@ export_path = "/mnt/exports"
 # environment variable: PICTRS__REPO__TYPE
 # default: sled
 #
-# available options: sled, postgres
+# available options: sled, postgres, fjall
 type = 'postgres'
 
 ## Required: URL to postgres database
@@ -667,6 +667,29 @@ use_tls = false
 # environment variable: PICTRS__REPO__CERTIFICATE_FILE
 # default: empty
 certificate_file = '/etc/ca-certificate.crt'
+
+
+## Fjall repo configuration example
+[repo]
+## Optional: database backend to use
+# environment variable: PICTRS__REPO__TYPE
+# default: sled
+#
+# availabe options: sled, postgres, fjall
+type = 'fjall'
+
+## Optional: path to fjall repository
+# environment variable: PICTRS__REPO__FJALL_PATH
+# default: /mnt/fjall-repo
+fjall_path = '/mnt/fjall-repo'
+
+## Optional: path to write fjall's contents to
+# environment variable: PICTRS__REPO__DEBUG_DUMP_DB_PATH
+# default: empty
+#
+# path to dump fjall's contents to on launch. this is potentially a lot of data, and will create a
+# very big file.
+debug_dump_db_path = '/tmp/big_file.txt'
 
 
 ### Media storage configuration
