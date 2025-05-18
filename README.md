@@ -282,36 +282,44 @@ pict-rs offers the following endpoints:
                 "delete_token": "JFvFhqJA98",
                 "file": "lkWZDRvugm.jpg",
                 "details": {
+                    "blurhash": "KMHVC{ShIp.Aoyx@9YSdNY",
                     "width": 800,
                     "height": 800,
                     "content_type": "image/jpeg",
-                    "created_at": "2022-04-08T18:33:42.957791698Z"
+                    "created_at": "2022-04-08T18:33:42.957791698Z",
+                    "format": "Image"
                 }
             },
             {
                 "delete_token": "kAYy9nk2WK",
                 "file": "8qFS0QooAn.jpg",
                 "details": {
+                    "blurhash": "KMHVC{ShIp.Aoyx@9YSdNY",
                     "width": 400,
                     "height": 400,
                     "content_type": "image/jpeg",
-                    "created_at": "2022-04-08T18:33:42.957791698Z"
+                    "created_at": "2022-04-08T18:33:42.957791698Z",
+                    "format": "Image"
                 }
             },
             {
                 "delete_token": "OxRpM3sf0Y",
-                "file": "1hJaYfGE01.jpg",
+                "file": "1hJaYfGE01.webp",
                 "details": {
-                    "width": 400,
-                    "height": 400,
-                    "content_type": "image/jpeg",
-                    "created_at": "2022-04-08T18:33:42.957791698Z"
+                    "blurhash": "KMHVC{ShIp.Aoyx@9YSdNY",
+                    "width": 500,
+                    "height": 500,
+                    "frames": 5,
+                    "content_type": "image/webp",
+                    "created_at": "2025-04-04T19:08:32.740655791Z",
+                    "format": "Animation"
                 }
             }
         ],
         "msg": "ok"
     }
     ```
+
 - `POST /image/backgrounded?{args}` Upload an image, like the `/image` endpoint, but don't wait to validate and process it.
     The {args} query is the same format is the inline image upload endpoint.
 
@@ -334,36 +342,47 @@ pict-rs offers the following endpoints:
 
     if `backgrounded` is set to `true`, then the ingest processing will be queued for later and the
     response json will be the same as the `POST /image/backgrounded` endpoint.
+
 - `GET /image/backgrounded/claim?upload_id={uuid}` Wait for a backgrounded upload to complete, claiming it's result
     Possible results:
-    - 200 Ok (validation and ingest complete):
+    - `200 Ok` (validation and ingest complete):
         ```json
         {
             "files": [
                 {
                     "delete_token": "OxRpM3sf0Y",
-                    "file": "1hJaYfGE01.jpg",
+                    "file": "1hJaYfGE01.webp",
                     "details": {
-                        "width": 400,
-                        "height": 400,
-                        "content_type": "image/jpeg",
-                        "created_at": "2022-04-08T18:33:42.957791698Z"
+                        "blurhash": "KMHVC{ShIp.Aoyx@9YSdNY",
+                        "width": 500,
+                        "height": 500,
+                        "frames": 5,
+                        "content_type": "image/webp",
+                        "created_at": "2025-04-04T19:08:32.740655791Z",
+                        "format": "Animation"
                     }
                 }
             ],
             "msg": "ok"
         }
         ```
-    - 422 Unprocessable Entity (validation or otherwise failure):
+    - `422 Unprocessable Entity` (validation or otherwise failure):
         ```json
         {
             "msg": "Error message about what went wrong with upload"
         }
         ```
-    - 204 No Content (Upload validation and ingest is not complete, and waiting timed out)
+    - `204 No Content` (Upload validation and ingest is not complete, and waiting timed out)
         In this case, trying again is fine
+
 - `GET /image/original/{alias}` Get a full-resolution image. `alias` here is the `file` key from the
     `/image` endpoint's JSON
+
+    Possible results:
+    - `200 Ok` with the image bytes as the response body
+    - `404 Not Found` with no body
+    - `404 Not Found` with the 'not found' image bytes as the response body (see `set_not_found`)
+
 - `GET /image/original?alias={alias}` Get a full-resolution image. `alias` here is the `file` key from
     the `/image` endpoint's JSON
     Available source arguments are
@@ -372,7 +391,18 @@ pict-rs offers the following endpoints:
         endpoint. These proxied images are removed from pict-rs some time after their last access.
         This time is configurable with `PICTRS__MEDIA__RETENTION__PROXY`. See
         (./pict-rs.toml)[./pict-rs.toml] for more information.
+
+    Possible results:
+    - `200 Ok` with the image bytes as the response body
+    - `404 Not Found` with no body
+    - `404 Not Found` with the 'not found' image bytes as the response body (see `set_not_found`)
+
 - `HEAD /image/original/{alias}` Returns just the headers from the analogous `GET` request.
+
+    Possible results:
+    - `200 Ok` with headers that would appear in the GET response
+    - `404 Not Found` with headers that would appear in the GET response
+
 - `HEAD /image/original?alias={alias}` Returns just the headers from the analogous `GET` request.
     Available source arguments are
     - `?alias={alias}` Serve an original file by its alias
@@ -380,16 +410,29 @@ pict-rs offers the following endpoints:
         endpoint. These proxied images are removed from pict-rs some time after their last access.
         This time is configurable with `PICTRS__MEDIA__RETENTION__PROXY`. See
         (./pict-rs.toml)[./pict-rs.toml] for more information.
+
+    Possible results:
+    - `200 Ok` with headers that would appear in the GET response
+    - `404 Not Found` with headers that would appear in the GET response
+
 - `GET /image/details/original/{alias}` for getting the details of a full-resolution image.
     The returned JSON is structured like so:
     ```json
     {
-        "width": 800,
-        "height": 537,
+        "blurhash": "LICGiY^,4n00MxISkoxv4.IU$,-:",
+        "width": 2100,
+        "height": 1471,
+        "frames": null,
         "content_type": "image/webp",
-        "created_at": "2022-04-08T18:33:42.957791698Z"
+        "created_at": "2025-05-18T16:57:43.670391317Z",
+        "format": "Image"
     }
     ```
+
+    Possible results:
+    - `200 Ok` with the above json format
+    - `404 Not Found` with json `{"code":"alias-not-found","msg":"Requested a file that doesn't exist"}`
+
 - `GET /image/details/original?alias={alias}` Same as the above endpoint but with a query instead of
     a path
 
@@ -399,6 +442,12 @@ pict-rs offers the following endpoints:
         These proxied images are removed from pict-rs some time after their last access. This time
         is configurable with `PICTRS__MEDIA__RETENTION__PROXY`. See (./pict-rs.toml)[./pict-rs.toml]
         for more information.
+
+    Possible results:
+    - `200 Ok` with the above json format
+    - `404 Not Found` with json `{"code":"alias-not-found","msg":"Requested a file that doesn't exist"}`
+    - `404 not found` with json `{"code":"proxy-not-found","msg":"Media has not been proxied"}`
+
 - `GET /image/blurhash?alias={alias}` Create and store a blurhash for the provided alias
 
     Available source arguments are
@@ -415,6 +464,12 @@ pict-rs offers the following endpoints:
         "blurhash": "LGF5]+Yk^6#M@-5c,1J5@[or[Q6."
     }
     ```
+
+    Possible results:
+    - `200 Ok` with the above json format
+    - `404 Not Found` with json `{"code":"alias-not-found","msg":"Requested a file that doesn't exist"}`
+    - `404 not found` with json `{"code":"proxy-not-found","msg":"Media has not been proxied"}`
+
 - `GET /image/process.{ext}?src={alias}&...` Get a file with transformations applied.
     Available source arguments are
     - `?src={alias}` This behavior is the same as in previous releases
@@ -461,6 +516,12 @@ pict-rs offers the following endpoints:
     GET /image/process.jpg?src=asdf.png&thumbnail=256&blur=3.0
     ```
     which would create a 256x256px JPEG thumbnail and blur it
+
+    Possible results:
+    - `200 Ok` with the image bytes as the response body
+    - `404 Not Found` with no body
+    - `404 Not Found` with the 'not found' image bytes as the response body (see `set_not_found`)
+
 - `HEAD /image/process.{ext}?src={alias}` Returns just the headers from the analogous `GET` request.
     Returns 404 if the processed image has not been generated yet.
 
@@ -468,7 +529,15 @@ pict-rs offers the following endpoints:
     - `?src={alias}` This behavior is the same as in previous releases
     - `?alias={alias}` This `alias` field is the same as the `src` field. Renamed for better
         consistency
-    - `?proxy={url}` This `proxy` field can be used to get headers for proxied images.
+    - `?proxy={url}` This `proxy` field can be used to proxy external URLs through the process
+        endpoint. These proxied images are removed from pict-rs some time after their last access.
+        This time is configurable with `PICTRS__MEDIA__RETENTION__PROXY`. See
+        (./pict-rs.toml)[./pict-rs.toml] for more information.
+
+    Possible results:
+    - `200 Ok` with headers that would appear in the GET response
+    - `404 Not Found` with headers that would appear in the GET response
+
 - `GET /image/process_backgrounded.{ext}?src={alias}&...` queue transformations to be applied to a
     given file. This accepts the same arguments as the `process.{ext}` endpoint, but does not wait
     for the processing to complete.
@@ -477,6 +546,16 @@ pict-rs offers the following endpoints:
     - `?src={alias}` This behavior is the same as in previous releases
     - `?alias={alias}` This `alias` field is the same as the `src` field. Renamed for better
         consistency
+    - `?proxy={url}` This `proxy` field can be used to proxy external URLs through the process
+        endpoint. These proxied images are removed from pict-rs some time after their last access.
+        This time is configurable with `PICTRS__MEDIA__RETENTION__PROXY`. See
+        (./pict-rs.toml)[./pict-rs.toml] for more information.
+
+    Possible results:
+    - `202 Accepted` with no body if process job was enqueued
+    - `404 Not Found` with no body if alias doesn't exist
+    - `404 Not Found` with no body if proxy url hasn't been ingested yet
+
 - `GET /image/details/process.{ext}?src={alias}&...` for getting the details of a processed image.
     The returned JSON is the same format as listed for the full-resolution details endpoint.
 
@@ -485,19 +564,29 @@ pict-rs offers the following endpoints:
     - `?alias={alias}` This `alias` field is the same as the `src` field. Renamed for better
         consistency
     - `?proxy={url}` This `proxy` field can be used to get details about proxied images.
-- `GET /image/details/process.{ext}?alias={alias}` Same as the above endpoint but with a query
-    instead of a path
 
-    Available source arguments are
-    - `?alias={alias}` Serve a processed file by its alias
-    - `?proxy={url}` This `proxy` field can be used to get details about proxied images in pict-rs.
-        These proxied images are removed from pict-rs some time after their last access. This time
-        is configurable with `PICTRS__MEDIA__RETENTION__PROXY`. See [./pict-rs.toml](./pict-rs.toml)
-        for more information.
+    Possible results:
+    - `200 Ok` with the details json for the processed image
+    - `404 Not Found` with json `{"code":"alias-not-found","msg":"Requested a file that doesn't exist"}`
+    - `404 Not Found` with json `{"code":"proxy-not-found","msg":"Media has not been proxied"}`
+
 - `DELETE /image/delete/{delete_token}/{alias}` or `GET /image/delete/{delete_token}/{alias}` to
     delete a file, where `delete_token` and `alias` are from the `/image` endpoint's JSON
+
+    Possible results:
+    - `204 No Content` with no body if alias exists and was deleted
+    - `204 No Content` with no body if alias doesn't exist
+    - `403 Forbidden` with json `{"code":"invalid-delete-token","msg":"Provided token did not match expected token"}`
+
+- `GET /image/delete/{delete_token}/{alias}` or `GET /image/delete/{delete_token}/{alias}`
+    Same behavior as the DELETE endpoint
+
 - `GET /healthz` Check the health of the pict-rs server. This will check that the `sled` embedded
     database is functional and that the configured store is accessible
+
+    Possible results:
+    - `200 Ok` with no body if checking the Store and Repo succeeded
+    - `500 Internal Server Error` if anything went wrong
 
 
 The following endpoints are protected by an API key via the `X-Api-Token` header, and are disabled
@@ -507,6 +596,11 @@ variable is set.
 A secure API key can be generated by any password generator.
 - `POST /internal/import` for uploading an image while preserving the filename as the first alias.
     The upload format and response format are the same as the `POST /image` endpoint.
+
+    Possible results:
+    - Same as `POST /image`
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
+
 - `POST /internal/delete?alias={alias}` Delete an alias without requiring a delete token.
     Available source arguments are
     - `?alias={alias}` Delete a file alias
@@ -518,6 +612,12 @@ A secure API key can be generated by any password generator.
         "msg": "ok",
     }
     ```
+
+    Possible results:
+    - `200 Ok` if alias was deleted
+    - `404 Not Found` if alias doesn't exist
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
+
 - `POST /internal/purge?alias={alias}` Purge a file by it's alias. This removes all aliases and
     files associated with the query.
 
@@ -532,6 +632,12 @@ A secure API key can be generated by any password generator.
         "aliases": ["asdf.png"]
     }
     ```
+
+    Possible results:
+    - `200 Ok` if the provided alias was purged
+    - `404 Not Found` if the provided alias doesn't exist
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
+
 - `GET /internal/aliases?alias={alias}` Get the aliases for a file by its alias
 
     Available source arguments are
@@ -539,9 +645,20 @@ A secure API key can be generated by any password generator.
     - `?proxy={url}` Get all aliases for a proxied file by its url
 
     This endpiont returns the same JSON as the purge endpoint
+
+    Possible results:
+    - `200 Ok` if the provided alias exists
+    - `404 Not Found` if the provided alias doesn't exist
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
+
 - `DELETE /internal/variants` Queue a cleanup for generated variants of uploaded images.
 
     If any of the cleaned variants are fetched again, they will be re-generated.
+
+    Possible results:
+    - `204 Ok` if the variant cleanup job was queued
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
+
 - `GET /internal/identifier?alias={alias}` Get the image identifier (file path or object path) for a
     given alias.
 
@@ -556,6 +673,12 @@ A secure API key can be generated by any password generator.
         "identifier": "/path/to/object"
     }
     ```
+
+    Possible results:
+    - `200 Ok` if the provided alias exists
+    - `404 Not Found` if the provided alias doesn't exist
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
+
 - `POST /internal/set_not_found?alias={alias}` Set the 404 image that is served from the original
     and process endpoints. The image used must already be uploaded and have an alias. The request
     should look like this:
@@ -579,6 +702,12 @@ A secure API key can be generated by any password generator.
         "msg": "No hash associated with provided alias"
     }
     ```
+
+    Possible results:
+    - `201 Created` if the provided alias was set as the 404 image
+    - `404 Not Found` if the provided alias doesn't exist
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
+
 - `POST /internal/export` Export the current sled database to the configured `export_path`. This is
     useful for taking backups of a running pict-rs server. On success, it will return
     ```json
@@ -598,6 +727,11 @@ A secure API key can be generated by any password generator.
         $ cp -r exports/2023-07-08T22:26:21.194126713Z sled-repo
         ```
     4. Starting pict-rs
+
+    Possible results:
+    - `201 Created` if the export was successful
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
+
 - `GET /internal/hashes?{query}` Get a page of hashes ordered by newest to oldest based on the
     provided query. On success, it will return the following json:
     ```json
@@ -635,6 +769,12 @@ A secure API key can be generated by any password generator.
     - `?timestamp={timestamp}` this fetches results older than the specified timestamp for easily
         searching into the data. the `timestamp` should be formatted according to RFC3339
     - `?limit={limit}` specifies how many results to return per page
+
+    Possible results:
+    - `200 Ok` If a hash page was returned. The hash page may be empty if no images exist for the
+        provided query
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
+
 - `POST /internal/prune_missing?force={force}` Spawn a background task that will check every hash in
     the database for an associated media file, deleting any record that is missing its media.
 
@@ -645,6 +785,10 @@ A secure API key can be generated by any password generator.
 
     Optionally, the `force` query parameter can be passed with a value of `true` in order to make
     pict-rs spawn another task if the current one seems stuck.
+
+    Possible results:
+    - `200 Ok` with information about the status of the ongoing prune job
+    - `401 Unauthorized` if the provided `X-Api-Token` is invalid
 
 Additionally, all endpoints support setting deadlines, after which the request will cease
 processing. To enable deadlines for your requests, you can set the `X-Request-Deadline` header to an

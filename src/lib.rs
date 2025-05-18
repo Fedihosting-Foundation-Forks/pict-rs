@@ -1084,7 +1084,7 @@ async fn process_backgrounded<S: Store + 'static>(
 
     let Some(hash) = state.repo.hash(&source).await? else {
         // Invalid alias
-        return Ok(HttpResponse::BadRequest().finish());
+        return Ok(HttpResponse::NotFound().finish());
     };
 
     let identifier_opt = state
@@ -1652,7 +1652,7 @@ async fn delete_alias<S>(
     if let Some(token) = state.repo.delete_token(&alias).await? {
         queue::cleanup_alias(&state.repo, alias, token).await?;
     } else {
-        return Ok(HttpResponse::NotFound().finish());
+        return Err(UploadError::MissingAlias.into());
     }
 
     Ok(HttpResponse::Ok().json(serde_json::json!({
@@ -1669,10 +1669,14 @@ async fn aliases<S>(
 
     let aliases = state.repo.aliases_from_alias(&alias).await?;
 
-    Ok(HttpResponse::Ok().json(serde_json::json!({
-        "msg": "ok",
-        "aliases": aliases.iter().map(|a| a.to_string()).collect::<Vec<_>>()
-    })))
+    if aliases.is_empty() {
+        Err(UploadError::MissingAlias.into())
+    } else {
+        Ok(HttpResponse::Ok().json(serde_json::json!({
+            "msg": "ok",
+            "aliases": aliases.iter().map(|a| a.to_string()).collect::<Vec<_>>()
+        })))
+    }
 }
 
 #[tracing::instrument(name = "Fetching identifier", skip(state))]
