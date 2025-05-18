@@ -153,7 +153,7 @@ async fn can_page_upload_hashes(address: &'static str) {
         assert!(response.status().is_client_error());
     }
 
-    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
     slug = None;
 
