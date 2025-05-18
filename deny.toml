@@ -95,10 +95,10 @@ allow = [
     "BSD-2-Clause",
     "BSD-3-Clause",
     "BSL-1.0", # boost software license (not business source)
+    "CDLA-Permissive-2.0",
     "GPL-3.0",
     "ISC",
     "MIT",
-    "MPL-2.0",
     "Unicode-3.0",
     "Zlib",
 ]
@@ -215,7 +215,6 @@ skip = [
     "thiserror",
     "thiserror-impl",
     "wasi",
-    "zerocopy",
 
     # non-direct dependencies
     "base64",
@@ -227,7 +226,6 @@ skip = [
     "http",
     "indexmap",
     "matchit",
-    "miniz_oxide",
     "parking_lot",
     "parking_lot_core",
     "regex-automata",
