@@ -146,7 +146,7 @@ impl CacheHeaders {
         }
 
         // step 5
-        if self.method == Method::GET && self.range.is_some() {
+        if self.method == Method::GET || self.method == Method::HEAD {
             if let Some(if_range) = &self.if_range {
                 match if_range {
                     IfRange::Date(if_range_httpdate) => {
@@ -168,7 +168,7 @@ impl CacheHeaders {
                 Ok((strong_hash, self.range))
             }
         } else {
-            Ok((strong_hash, None))
+            Ok((strong_hash, self.range))
         }
     }
 }
