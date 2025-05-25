@@ -268,7 +268,7 @@ where
         ProcessableFormat::Animation(format) => state.config.media.animation.quality_for(format),
     };
 
-    let stream = state.store.to_stream(&identifier, None, None).await?;
+    let stream = state.store.to_stream(&identifier, None, None);
 
     let bytes =
         crate::magick::process_image_command(state, variant_args, input_format, format, quality)
@@ -305,7 +305,7 @@ where
         if let Some(processable_format) = original_details.internal_format().processable_format() {
             let thumbnail_format = state.config.media.image.format.unwrap_or(ImageFormat::Webp);
 
-            let stream = state.store.to_stream(&identifier, None, None).await?;
+            let stream = state.store.to_stream(&identifier, None, None);
 
             let process =
                 magick::thumbnail_command(state, processable_format, thumbnail_format).await?;

@@ -64,7 +64,7 @@ where
 
     let input_details = crate::ensure_details_identifier(state, &identifier).await?;
 
-    let stream = state.store.to_stream(&identifier, None, None).await?;
+    let stream = state.store.to_stream(&identifier, None, None);
 
     match input_details.internal_format().image_rs_format() {
         // supported pure-rust image decoders

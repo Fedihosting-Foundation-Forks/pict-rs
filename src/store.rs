@@ -93,12 +93,12 @@ pub(crate) trait Store: Clone + Debug {
 
     fn public_url(&self, _: &Arc<str>) -> Option<url::Url>;
 
-    async fn to_stream(
+    fn to_stream(
         &self,
         identifier: &Arc<str>,
         from_start: Option<u64>,
         len: Option<u64>,
-    ) -> Result<LocalBoxStream<'static, std::io::Result<Bytes>>, StoreError>;
+    ) -> LocalBoxStream<'static, std::io::Result<Bytes>>;
 
     async fn to_bytes(
         &self,
@@ -106,7 +106,7 @@ pub(crate) trait Store: Clone + Debug {
         from_start: Option<u64>,
         len: Option<u64>,
     ) -> Result<BytesStream, StoreError> {
-        let stream = self.to_stream(identifier, from_start, len).await?;
+        let stream = self.to_stream(identifier, from_start, len);
 
         BytesStream::try_from_stream(stream)
             .await
@@ -142,13 +142,13 @@ where
         T::public_url(self, identifier)
     }
 
-    async fn to_stream(
+    fn to_stream(
         &self,
         identifier: &Arc<str>,
         from_start: Option<u64>,
         len: Option<u64>,
-    ) -> Result<LocalBoxStream<'static, std::io::Result<Bytes>>, StoreError> {
-        T::to_stream(self, identifier, from_start, len).await
+    ) -> LocalBoxStream<'static, std::io::Result<Bytes>> {
+        T::to_stream(self, identifier, from_start, len)
     }
 
     async fn len(&self, identifier: &Arc<str>) -> Result<u64, StoreError> {
@@ -184,13 +184,13 @@ where
         T::public_url(self, identifier)
     }
 
-    async fn to_stream(
+    fn to_stream(
         &self,
         identifier: &Arc<str>,
         from_start: Option<u64>,
         len: Option<u64>,
-    ) -> Result<LocalBoxStream<'static, std::io::Result<Bytes>>, StoreError> {
-        T::to_stream(self, identifier, from_start, len).await
+    ) -> LocalBoxStream<'static, std::io::Result<Bytes>> {
+        T::to_stream(self, identifier, from_start, len)
     }
 
     async fn len(&self, identifier: &Arc<str>) -> Result<u64, StoreError> {
@@ -226,13 +226,13 @@ where
         T::public_url(self, identifier)
     }
 
-    async fn to_stream(
+    fn to_stream(
         &self,
         identifier: &Arc<str>,
         from_start: Option<u64>,
         len: Option<u64>,
-    ) -> Result<LocalBoxStream<'static, std::io::Result<Bytes>>, StoreError> {
-        T::to_stream(self, identifier, from_start, len).await
+    ) -> LocalBoxStream<'static, std::io::Result<Bytes>> {
+        T::to_stream(self, identifier, from_start, len)
     }
 
     async fn len(&self, identifier: &Arc<str>) -> Result<u64, StoreError> {

@@ -376,10 +376,8 @@ where
     S1: Store,
     S2: Store,
 {
-    let stream = from
-        .to_stream(identifier, None, None)
-        .await
-        .map_err(MigrateError::From)?;
+    let _len = from.len(identifier).await.map_err(MigrateError::From)?;
+    let stream = from.to_stream(identifier, None, None);
 
     let details_opt = to
         .repo
