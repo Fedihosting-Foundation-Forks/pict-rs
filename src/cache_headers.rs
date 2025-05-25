@@ -111,10 +111,15 @@ impl CacheHeaders {
         let hash_string = hash.to_base64();
         let strong_hash = EntityTag::new_strong(hash_string);
 
-        if let Some(IfMatch::Items(entity_tags)) = &self.if_match {
+        if let Some(if_match) = &self.if_match {
             // step 1
-            if !entity_tags.iter().any(|e| e.strong_eq(&strong_hash)) {
-                return Err(HttpResponse::PreconditionFailed().finish());
+            match if_match {
+                IfMatch::Any => {}
+                IfMatch::Items(entity_tags) => {
+                    if !entity_tags.iter().any(|e| e.strong_eq(&strong_hash)) {
+                        return Err(HttpResponse::PreconditionFailed().finish());
+                    }
+                }
             }
         } else if let Some(if_unmodified_since) = &self.if_unmodified_since {
             // step 2
