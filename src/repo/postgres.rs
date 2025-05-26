@@ -24,6 +24,7 @@ use diesel_async::{
     AsyncConnection, AsyncPgConnection, RunQueryDsl,
 };
 use futures_core::Stream;
+use rustls_pki_types::{pem::PemObject, CertificateDer};
 use tokio::sync::Notify;
 use tokio_postgres::{AsyncMessage, Connection, NoTls, Notification, Socket};
 use tokio_postgres_generic_rustls::{MakeRustlsConnect, RingDigest};
@@ -174,7 +175,7 @@ pub(crate) enum TlsError {
     Read(#[source] std::io::Error),
 
     #[error("Couldn't parse configured certificate file: {0:?}")]
-    Parse(rustls_pemfile::Error),
+    Parse(rustls_pki_types::pem::Error),
 
     #[error("Configured certificate file is not a certificate")]
     Invalid,
@@ -221,14 +222,10 @@ async fn build_tls_connector(
             .await
             .map_err(TlsError::Read)?;
 
-        let opt = rustls_pemfile::read_one_from_slice(&bytes).map_err(TlsError::Parse)?;
-        let (item, _remainder) = opt.ok_or(TlsError::Invalid)?;
-
-        let cert = if let rustls_pemfile::Item::X509Certificate(cert) = item {
-            cert
-        } else {
-            return Err(TlsError::Invalid);
-        };
+        let cert = CertificateDer::pem_slice_iter(&bytes)
+            .next()
+            .ok_or(TlsError::Invalid)?
+            .map_err(TlsError::Parse)?;
 
         cert_store.add(cert).map_err(TlsError::Add)?;
     }
@@ -333,6 +330,7 @@ impl PostgresRepo {
         certificate_file: Option<PathBuf>,
     ) -> Result<Self, ConnectPostgresError> {
         let connector = if use_tls {
+            tracing::info!("Building TLS connector for postgres");
             Some(
                 build_tls_connector(certificate_file)
                     .await

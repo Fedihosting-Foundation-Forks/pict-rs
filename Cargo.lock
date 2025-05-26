@@ -2399,7 +2399,7 @@ dependencies = [
  "reqwest-tracing",
  "rustls",
  "rustls-channel-resolver",
- "rustls-pemfile",
+ "rustls-pki-types",
  "serde",
  "serde-tuple-vec-map",
  "serde_json",

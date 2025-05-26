@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use rustls::{crypto::ring::sign::any_supported_type, sign::CertifiedKey, Error};
+use rustls_pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 
 pub(super) struct Tls {
     certificate: PathBuf,
@@ -15,11 +16,11 @@ enum TlsError {
     #[error("Failed to sign certificate")]
     Sign(#[from] Error),
 
+    #[error("Failed to parse certificates")]
+    Parse(#[from] rustls_pki_types::pem::Error),
+
     #[error("No certificates found in certificate file")]
     MissingCerts,
-
-    #[error("No key found in private key file")]
-    MissingKey,
 }
 
 impl Tls {
@@ -40,7 +41,7 @@ impl Tls {
             .await
             .map_err(TlsError::from)?;
 
-        let certs = rustls_pemfile::certs(&mut cert_bytes.as_slice())
+        let certs = CertificateDer::pem_slice_iter(cert_bytes.as_slice())
             .collect::<Result<Vec<_>, _>>()
             .map_err(TlsError::from)?;
 
@@ -52,9 +53,8 @@ impl Tls {
             .await
             .map_err(TlsError::from)?;
 
-        let private_key = rustls_pemfile::private_key(&mut key_bytes.as_slice())
-            .map_err(TlsError::from)?
-            .ok_or(TlsError::MissingKey)?;
+        let private_key =
+            PrivateKeyDer::from_pem_slice(key_bytes.as_slice()).map_err(TlsError::from)?;
 
         let private_key = any_supported_type(&private_key).map_err(TlsError::from)?;
 
