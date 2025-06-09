@@ -33,6 +33,6 @@ impl<'a> PathItem<'a> for Proxy {
     }
 }
 
-impl<'a> PathNode<'a> for Proxy {
+impl PathNode<'_> for Proxy {
     const NAME: &'static [u8] = b"proxy";
 }

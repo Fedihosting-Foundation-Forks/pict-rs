@@ -22,6 +22,6 @@ impl<'a> PathItem<'a> for DetailsInner {
     }
 }
 
-impl<'a> PathNode<'a> for DetailsInner {
+impl PathNode<'_> for DetailsInner {
     const NAME: &'static [u8] = b"details";
 }

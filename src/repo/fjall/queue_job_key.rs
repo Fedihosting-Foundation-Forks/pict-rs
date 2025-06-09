@@ -64,13 +64,13 @@ impl<'a> PathItem<'a> for QueueJobKey {
     }
 }
 
-impl<'a> PathNode<'a> for QueueJobKey {
+impl PathNode<'_> for QueueJobKey {
     const NAME: &'static [u8] = b"queue-job";
 }
 
 impl std::fmt::Debug for QueueJobKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.as_bytes().len().fmt(f)?;
+        self.0.len().fmt(f)?;
         self.0.fmt(f)?;
         self.1.fmt(f)
     }

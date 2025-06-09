@@ -81,15 +81,15 @@ impl<'a> PathItem<'a> for MotionIdentifier {
     }
 }
 
-impl<'a> PathNode<'a> for Identifier {
+impl PathNode<'_> for Identifier {
     const NAME: &'static [u8] = b"identifier";
 }
 
-impl<'a> PathNode<'a> for MigratedIdentifier {
+impl PathNode<'_> for MigratedIdentifier {
     const NAME: &'static [u8] = b"migrated-identifier";
 }
 
-impl<'a> PathNode<'a> for MotionIdentifier {
+impl PathNode<'_> for MotionIdentifier {
     const NAME: &'static [u8] = b"motion-identifier";
 }
 

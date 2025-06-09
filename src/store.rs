@@ -202,7 +202,7 @@ where
     }
 }
 
-impl<'a, T> Store for &'a T
+impl<T> Store for &T
 where
     T: Store,
 {

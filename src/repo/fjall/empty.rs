@@ -24,7 +24,7 @@ impl<'a> PathItem<'a> for Empty {
     }
 }
 
-impl<'a> PathNode<'a> for Empty {
+impl PathNode<'_> for Empty {
     const NAME: &'static [u8] = b"empty";
 }
 

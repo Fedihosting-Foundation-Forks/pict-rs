@@ -143,7 +143,7 @@ where
 
     let (result, err) = match res {
         Ok(session) => {
-            let alias = session.alias().take().expect("Alias should exist").clone();
+            let alias = session.alias().expect("Alias should exist").clone();
             let token = session.disarm();
             (UploadResult::Success { alias, token }, None)
         }

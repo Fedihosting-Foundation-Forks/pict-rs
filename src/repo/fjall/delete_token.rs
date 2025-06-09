@@ -22,6 +22,6 @@ impl<'a> PathItem<'a> for DeleteToken {
     }
 }
 
-impl<'a> PathNode<'a> for DeleteToken {
+impl PathNode<'_> for DeleteToken {
     const NAME: &'static [u8] = b"delete-token";
 }

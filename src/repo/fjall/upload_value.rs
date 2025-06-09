@@ -35,6 +35,6 @@ impl<'a> PathItem<'a> for UploadValue {
         }
     }
 }
-impl<'a> PathNode<'a> for UploadValue {
+impl PathNode<'_> for UploadValue {
     const NAME: &'static [u8] = b"upload-value";
 }

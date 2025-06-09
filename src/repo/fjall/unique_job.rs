@@ -36,7 +36,7 @@ impl<'a> PathItem<'a> for UniqueJob {
     }
 }
 
-impl<'a> PathNode<'a> for UniqueJob {
+impl PathNode<'_> for UniqueJob {
     const NAME: &'static [u8] = b"unique-job";
 }
 

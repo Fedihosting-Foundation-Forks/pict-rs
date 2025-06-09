@@ -25,6 +25,6 @@ impl<'a> PathItem<'a> for Job {
             .map_err(FjallError::Job)
     }
 }
-impl<'a> PathNode<'a> for Job {
+impl PathNode<'_> for Job {
     const NAME: &'static [u8] = b"job";
 }

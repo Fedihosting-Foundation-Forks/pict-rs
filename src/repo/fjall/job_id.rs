@@ -26,6 +26,6 @@ impl<'a> PathItem<'a> for JobId {
     }
 }
 
-impl<'a> PathNode<'a> for JobId {
+impl PathNode<'_> for JobId {
     const NAME: &'static [u8] = b"job-id";
 }

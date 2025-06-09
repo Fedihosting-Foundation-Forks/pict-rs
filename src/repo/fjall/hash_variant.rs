@@ -61,7 +61,7 @@ impl<'a> PathItem<'a> for HashVariant {
     }
 }
 
-impl<'a> PathNode<'a> for HashVariant {
+impl PathNode<'_> for HashVariant {
     const NAME: &'static [u8] = b"hash-variant";
 }
 

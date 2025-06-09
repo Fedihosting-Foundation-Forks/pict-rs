@@ -91,7 +91,7 @@ const MAPPINGS: &[FjallDebug] = &[
 
 pub(super) struct RowDebugger<'a>(pub &'a [u8], pub &'a [u8]);
 
-impl<'a> std::fmt::Debug for RowDebugger<'a> {
+impl std::fmt::Debug for RowDebugger<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         debug_key_value(self.0, self.1, f)
     }

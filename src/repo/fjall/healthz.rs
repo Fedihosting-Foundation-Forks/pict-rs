@@ -44,11 +44,11 @@ impl<'a> PathItem<'a> for Healthz {
     }
 }
 
-impl<'a> PathNode<'a> for HealthzKey {
+impl PathNode<'_> for HealthzKey {
     const NAME: &'static [u8] = b"healthz-key";
 }
 
-impl<'a> PathNode<'a> for Healthz {
+impl PathNode<'_> for Healthz {
     const NAME: &'static [u8] = b"healthz";
 }
 

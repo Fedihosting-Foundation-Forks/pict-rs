@@ -53,11 +53,11 @@ impl<'a> PathItem<'a> for SettingsValue {
     }
 }
 
-impl<'a> PathNode<'a> for Setting {
+impl PathNode<'_> for Setting {
     const NAME: &'static [u8] = b"setting";
 }
 
-impl<'a> PathNode<'a> for SettingsValue {
+impl PathNode<'_> for SettingsValue {
     const NAME: &'static [u8] = b"settings-value";
 }
 

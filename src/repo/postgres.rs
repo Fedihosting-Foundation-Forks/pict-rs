@@ -704,7 +704,7 @@ impl Drop for UploadInterest {
     }
 }
 
-impl<'a> JobNotifierState<'a> {
+impl JobNotifierState<'_> {
     fn handle(&mut self, payload: &str) {
         let Some((job_id, queue_name)) = payload.split_once(' ') else {
             tracing::warn!("Invalid queue payload {payload}");
@@ -739,7 +739,7 @@ impl<'a> JobNotifierState<'a> {
     }
 }
 
-impl<'a> UploadNotifierState<'a> {
+impl UploadNotifierState<'_> {
     fn handle(&self, payload: &str) {
         let Ok(upload_id) = payload.parse::<UploadId>() else {
             tracing::warn!("Invalid upload id {payload}");
@@ -758,7 +758,7 @@ impl<'a> UploadNotifierState<'a> {
     }
 }
 
-impl<'a> KeyedNotifierState<'a> {
+impl KeyedNotifierState<'_> {
     fn handle(&self, key: &str) {
         self.inner.keyed_notifications.notify(key);
     }

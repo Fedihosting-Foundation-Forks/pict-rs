@@ -85,6 +85,6 @@ impl<'a> PathItem<'a> for JobState {
         }
     }
 }
-impl<'a> PathNode<'a> for JobState {
+impl PathNode<'_> for JobState {
     const NAME: &'static [u8] = b"state";
 }
