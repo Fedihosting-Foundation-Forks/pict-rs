@@ -7,6 +7,7 @@ imagemagick.override {
     libXtSupport = false;
     fontconfigSupport = false;
     freetypeSupport = false;
+    ghostscriptSupport = false;
     libjpegSupport = true;
     djvulibreSupport = false;
     lcms2Support = false;
@@ -14,10 +15,13 @@ imagemagick.override {
     libjxlSupport = true;
     libpngSupport = true;
     liblqr1Support = false;
+    libraqmSupport = false;
+    librawSupport = false;
     librsvgSupport = false;
     libtiffSupport = false;
     libxml2Support = false;
     openjpegSupport = true;
     libwebpSupport = true;
     libheifSupport = true;
+    fftwSupport = true;
 }
