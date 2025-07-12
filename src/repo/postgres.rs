@@ -280,17 +280,12 @@ where
     C: Send + 'static,
     E: 'static,
 {
-    fn on_acquire<'life0, 'life1, 'async_trait>(
-        &'life0 self,
-        _connection: &'life1 mut C,
+    fn on_acquire<'a>(
+        &'a self,
+        _connection: &'a mut C,
     ) -> core::pin::Pin<
-        Box<dyn core::future::Future<Output = Result<(), E>> + core::marker::Send + 'async_trait>,
-    >
-    where
-        'life0: 'async_trait,
-        'life1: 'async_trait,
-        Self: 'async_trait,
-    {
+        Box<dyn core::future::Future<Output = Result<(), E>> + core::marker::Send + 'a>,
+    > {
         Box::pin(async {
             metrics::counter!(crate::init_metrics::POSTGRES_POOL_CONNECTION_CREATE).increment(1);
             Ok(())
