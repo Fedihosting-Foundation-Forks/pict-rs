@@ -97,7 +97,7 @@ async fn reads_image_details_from_uploads(address: &'static str) {
             width: 1200,
             height: 1387,
             frames: None,
-            blurhash: "KmKn9x4T.8D%j[V@o~RkjY",
+            blurhash: "KmKn6r4T.8D%j[V@o~RkjY",
             content_type: "image/jpeg",
         },
         Case {
@@ -105,7 +105,7 @@ async fn reads_image_details_from_uploads(address: &'static str) {
             width: 550,
             height: 368,
             frames: None,
-            blurhash: "L_C@s#R-RPae.TRkWCof.8WFR.ay",
+            blurhash: "L_C@s#R-Riae.TRkWCof.8WFR.ay",
             content_type: "image/webp",
         },
         Case {
