@@ -10,7 +10,7 @@ jobs:
   clippy:
     runs-on: base-image
     container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+      image: docker.io/asonix/actions-base-image:0.1.24
     steps:
       -
         name: Checkout pict-rs
@@ -27,7 +27,7 @@ jobs:
   # deny:
   #   runs-on: docker
   #   container:
-  #     image: docker.io/asonix/actions-base-image:0.1.22
+  #     image: docker.io/asonix/actions-base-image:0.1.24
   #   steps:
   #     -
   #       name: Checkout pict-rs
@@ -43,7 +43,7 @@ jobs:
   tests:
     runs-on: docker
     container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+      image: docker.io/asonix/actions-base-image:0.1.24
     steps:
       -
         name: Checkout pict-rs
@@ -89,7 +89,7 @@ jobs:
       - tests
     runs-on: docker
     container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+      image: docker.io/asonix/actions-base-image:0.1.24
     strategy:
       fail-fast: false
       matrix:
@@ -189,7 +189,7 @@ jobs:
   publish-docker:
     runs-on: docker
     container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+      image: docker.io/asonix/actions-base-image:0.1.24
     needs: [build]
     steps:
       -
@@ -240,7 +240,7 @@ jobs:
     needs: [build]
     runs-on: docker
     container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+      image: docker.io/asonix/actions-base-image:0.1.24
     steps:
       - uses: https://github.com/actions/download-artifact@v3
         with:
@@ -257,7 +257,7 @@ jobs:
     needs: [build]
     runs-on: docker
     container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+      image: docker.io/asonix/actions-base-image:0.1.24
     steps:
       -
         name: Checkout pict-rs
