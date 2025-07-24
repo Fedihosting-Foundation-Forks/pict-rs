@@ -573,11 +573,11 @@ mod tests {
         const NAME: &'static [u8] = b"deck";
     }
 
-    impl<'a> PathNode<'a> for Key {
+    impl PathNode<'_> for Key {
         const NAME: &'static [u8] = b"key";
     }
 
-    impl<'a> PathNode<'a> for Command {
+    impl PathNode<'_> for Command {
         const NAME: &'static [u8] = b"command";
     }
 }
