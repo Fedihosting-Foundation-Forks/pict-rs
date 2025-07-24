@@ -166,7 +166,7 @@ where
 {
     let stream = crate::stream::map(stream, |res| match res {
         Ok(bytes) => Ok(bytes),
-        Err(e) => Err(std::io::Error::new(std::io::ErrorKind::Other, e)),
+        Err(e) => Err(std::io::Error::other(e)),
     });
 
     let reader = tokio_util::io::StreamReader::new(stream);

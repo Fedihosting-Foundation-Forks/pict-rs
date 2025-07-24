@@ -494,9 +494,7 @@ impl AliasAccessRepo for FjallRepo {
 
                 mapping
                     .range_by_value(&tx, (Bound::Unbounded, Bound::Included(accessed)))
-                    .map(|res| {
-                        res.map(|(k, _)| k).map_err(RepoError::FjallError)
-                    })
+                    .map(|res| res.map(|(k, _)| k).map_err(RepoError::FjallError))
             },
             8,
         )))
@@ -592,7 +590,8 @@ impl VariantAccessRepo for FjallRepo {
                 mapping
                     .range_by_value(&tx, (Bound::Unbounded, Bound::Included(accessed)))
                     .map(|res| {
-                        res.map(|(k, _)| k).map_err(RepoError::FjallError)
+                        res.map(|(k, _)| k)
+                            .map_err(RepoError::FjallError)
                             .map(|HashVariant(hash, variant)| (hash, variant))
                     })
             },

@@ -276,9 +276,7 @@ impl Store for ObjectStore {
 
         Ok(Box::pin(crate::stream::metrics(
             crate::init_metrics::OBJECT_STORAGE_GET_OBJECT_REQUEST_STREAM,
-            crate::stream::map_err(get_result.into_stream(), |e| {
-                std::io::Error::new(std::io::ErrorKind::Other, e)
-            }),
+            crate::stream::map_err(get_result.into_stream(), std::io::Error::other),
         )))
     }
 
