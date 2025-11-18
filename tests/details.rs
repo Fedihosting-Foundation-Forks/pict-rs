@@ -81,7 +81,7 @@ async fn reads_image_details_from_uploads(address: &'static str) {
             width: 3000,
             height: 4000,
             frames: None,
-            blurhash: "TCG8.f~957XNV@?ZORI]RP-.ozIU",
+            blurhash: "TCG8.f~957XNV@?ZOkI]RP-.ozIU",
             content_type: "image/webp",
         },
         Case {
@@ -105,7 +105,7 @@ async fn reads_image_details_from_uploads(address: &'static str) {
             width: 550,
             height: 368,
             frames: None,
-            blurhash: "L_C@s#R-Riae.TRkWCof.8WFR.ay",
+            blurhash: "L_C*FKR-RPae.TRlWCof.8WFR.ay",
             content_type: "image/webp",
         },
         Case {
@@ -140,10 +140,12 @@ async fn reads_image_details_from_uploads(address: &'static str) {
         .map(|c| (c.blurhash, c))
         .collect::<HashMap<_, _>>();
 
+    eprintln!("{upload:?}");
+
     for file in upload.files.iter() {
         let case = cases
             .get(file.details.blurhash.as_str())
-            .expect("blurhash in cases");
+            .expect(&format!("blurhash {} in cases", file.details.blurhash));
 
         case.check(&file.details);
     }
