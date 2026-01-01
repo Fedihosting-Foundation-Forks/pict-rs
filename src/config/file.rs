@@ -217,12 +217,6 @@ pub(crate) struct Console {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) struct OldDb {
-    pub(crate) path: PathBuf,
-}
-
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
 pub(crate) struct Media {
     pub(crate) external_validation: Option<Url>,
 
