@@ -3988,7 +3988,8 @@ dependencies = [
 [[package]]
 name = "tracing-actix-web"
 version = "0.7.20"
-source = "git+https://github.com/asonix/tracing-actix-web?branch=asonix/opentelemetry-0-31#a4c56837c6a77d7a0323021e2a81871d1b366671"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f28f45dd524790b44a7b372f7c3aec04a3af6b42d494e861b67de654cb25a5e"
 dependencies = [
  "actix-web",
  "mutually_exclusive_features",
