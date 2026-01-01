@@ -143,7 +143,7 @@ where
         let elapsed = start.elapsed();
 
         // only record 1 in 10 polls
-        if elapsed.as_micros() % 10 == 0 {
+        if elapsed.as_micros().is_multiple_of(10) {
             if elapsed > Duration::from_micros(10) {
                 metrics::counter!(crate::init_metrics::FUTURE_POLL_TIMER_EXCEEDED, "timer" => this.name.to_string()).increment(1);
                 metrics::histogram!(crate::init_metrics::FUTURE_POLL_TIMER_EXCEEDED_SECONDS, "timer" => this.name.to_string()).record(elapsed.as_secs_f64());

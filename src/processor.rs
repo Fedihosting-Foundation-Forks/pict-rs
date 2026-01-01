@@ -18,10 +18,11 @@ pub(crate) struct Resize {
     filter: Option<ResizeFilter>,
     kind: ResizeKind,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub(crate) enum ResizeFilter {
     Lanczos,
     LanczosSharp,
+    #[default]
     Lanczos2,
     Lanczos2Sharp,
     Mitchell,
@@ -57,12 +58,6 @@ impl ResizeFilter {
             Self::Mitchell => "Mitchell",
             Self::RobidouxSharp => "RobidouxSharp",
         }
-    }
-}
-
-impl Default for ResizeFilter {
-    fn default() -> Self {
-        Self::Lanczos2
     }
 }
 
