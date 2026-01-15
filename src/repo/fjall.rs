@@ -429,6 +429,8 @@ impl ProxyRepo for FjallRepo {
 
             mapping.remove_by_value(&mut tx, alias)?;
 
+            tx.commit()?;
+
             Ok(())
         })
         .await
@@ -451,6 +453,8 @@ impl AliasAccessRepo for FjallRepo {
             let mut tx = inner.write_tx();
 
             mapping.overwrite(&mut tx, alias, value)?;
+
+            tx.commit()?;
 
             Ok(())
         })
@@ -1164,6 +1168,10 @@ impl StoreMigrationRepo for FjallRepo {
                         write_tx.commit()?;
                     }
                 }
+            }
+
+            if let Some(write_tx) = maybe_write_tx.take() {
+                write_tx.commit()?;
             }
 
             Ok(())
