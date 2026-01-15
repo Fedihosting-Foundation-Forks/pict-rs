@@ -71,6 +71,7 @@ feature-depth = 1
 # output a note when they are encountered.
 ignore = [
     { id = "RUSTSEC-2024-0384", reason = "Sled 0.34.7 dependency" },
+    { id = "RUSTSEC-2025-0057", reason = "Sled 0.34.7 dependency" },
     #"RUSTSEC-0000-0000",
     #{ id = "RUSTSEC-0000-0000", reason = "you can specify a reason the advisory is ignored" },
     #"a-crate-that-is-yanked@0.1.1", # you can also ignore yanked crate versions if you wish
@@ -91,6 +92,7 @@ ignore = [
 # [possible values: any SPDX 3.11 short identifier (+ optional exception)].
 allow = [
     "AGPL-3.0",
+    "AGPL-3.0-only",
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
@@ -215,38 +217,39 @@ skip = [
     "thiserror",
     "thiserror-impl",
     "wasi",
+    "reqwest",
 
     # non-direct dependencies
     "base64",
     "bitflags",
     "derive_more",
+    "convert_case",
+    "foldhash",
     "h2",
     "hashbrown",
     "heck",
     "http",
-    "indexmap",
-    "matchit",
     "parking_lot",
     "parking_lot_core",
-    "regex-automata",
-    "regex-syntax",
-    "tower",
+    "serde_spanned",
+    "socket2",
+    "toml",
+    "toml_datetime",
 
     # Ignore duplicates for systems we don't target
     "redox_syscall",
-    "windows-strings",
     "windows-sys",
+    #"ansi_term@0.11.0",
+    #{ crate = "ansi_term@0.11.0", reason = "you can specify a reason why it can't be updated/removed" },
+    "windows-targets",
     "windows_aarch64_gnullvm",
     "windows_aarch64_msvc",
     "windows_i686_gnu",
     "windows_i686_gnullvm",
     "windows_i686_msvc",
-    "windows-targets",
     "windows_x86_64_gnu",
     "windows_x86_64_gnullvm",
-    "windows_x86_64_msvc",
-    #"ansi_term@0.11.0",
-    #{ crate = "ansi_term@0.11.0", reason = "you can specify a reason why it can't be updated/removed" },
+    "windows_x86_64_msvc"
 ]
 # Similarly to `skip` allows you to skip certain crates during duplicate
 # detection. Unlike skip, it also includes the entire tree of transitive

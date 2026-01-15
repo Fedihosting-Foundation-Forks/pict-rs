@@ -52,7 +52,7 @@ impl<'a> PathItem<'a> for HashAlias {
     }
 }
 
-impl<'a> PathNode<'a> for HashAlias {
+impl PathNode<'_> for HashAlias {
     const NAME: &'static [u8] = b"hash-alias";
 }
 

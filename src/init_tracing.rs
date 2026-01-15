@@ -84,10 +84,8 @@ where
         let tracer = SdkTracerProvider::builder()
             .with_resource(
                 Resource::builder()
-                    .with_attributes(vec![
-                        KeyValue::new("service.name", otel.service_name.clone()),
-                        KeyValue::new("service.version", env!("CARGO_PKG_VERSION")),
-                    ])
+                    .with_service_name(otel.service_name.clone())
+                    .with_attribute(KeyValue::new("service.version", env!("CARGO_PKG_VERSION")))
                     .build(),
             )
             .with_batch_exporter(exporter)

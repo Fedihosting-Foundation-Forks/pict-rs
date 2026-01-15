@@ -9,8 +9,6 @@ env:
 jobs:
   clippy:
     runs-on: base-image
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
     steps:
       -
         name: Checkout pict-rs
@@ -25,9 +23,7 @@ jobs:
           cargo clippy --no-default-features --features io-uring -- -D warnings
 
   # deny:
-  #   runs-on: docker
-  #   container:
-  #     image: docker.io/asonix/actions-base-image:0.1.22
+  #   runs-on: base-image
   #   steps:
   #     -
   #       name: Checkout pict-rs
@@ -41,9 +37,7 @@ jobs:
   #         cargo deny check
 
   tests:
-    runs-on: docker
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+    runs-on: base-image
     steps:
       -
         name: Checkout pict-rs
@@ -61,7 +55,7 @@ jobs:
         name: Install imagemagick
         uses: https://git.asonix.dog/asonix/actions/install-imagemagick@main
         with:
-          version: 7.1.1-46
+          version: 7.1.2-12
       -
         name: Run library tests
         run: |
@@ -87,9 +81,7 @@ jobs:
       - clippy
       # - deny
       - tests
-    runs-on: docker
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+    runs-on: base-image
     strategy:
       fail-fast: false
       matrix:
@@ -187,9 +179,7 @@ jobs:
           retention-days: 1
 
   publish-docker:
-    runs-on: docker
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+    runs-on: base-image
     needs: [build]
     steps:
       -
@@ -238,9 +228,7 @@ jobs:
 
   publish-forgejo:
     needs: [build]
-    runs-on: docker
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+    runs-on: base-image
     steps:
       - uses: https://github.com/actions/download-artifact@v3
         with:
@@ -255,9 +243,7 @@ jobs:
 
   publish-crate:
     needs: [build]
-    runs-on: docker
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+    runs-on: base-image
     steps:
       -
         name: Checkout pict-rs

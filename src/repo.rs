@@ -31,7 +31,7 @@ pub(crate) type ArcRepo = Arc<dyn FullRepo>;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Repo {
-    Sled(self::sled::SledRepo),
+    Sled(Arc<self::sled::SledRepo>),
     Fjall(self::fjall::FjallRepo),
     Postgres(self::postgres::PostgresRepo),
 }
@@ -902,7 +902,7 @@ impl Repo {
             }) => {
                 let repo = self::sled::SledRepo::build(path, cache_capacity, export_path)?;
 
-                Ok(Self::Sled(repo))
+                Ok(Self::Sled(Arc::new(repo)))
             }
             config::Repo::Postgres(config::Postgres {
                 url,
@@ -926,7 +926,7 @@ impl Repo {
 
     pub(crate) fn to_arc(&self) -> ArcRepo {
         match self {
-            Self::Sled(sled_repo) => Arc::new(sled_repo.clone()),
+            Self::Sled(sled_repo) => sled_repo.clone() as ArcRepo,
             Self::Postgres(postgres_repo) => Arc::new(postgres_repo.clone()),
             Self::Fjall(fjall_repo) => Arc::new(fjall_repo.clone()),
         }

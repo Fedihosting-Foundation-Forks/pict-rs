@@ -29,7 +29,7 @@ impl<'a> PathItem<'a> for Variant {
     }
 }
 
-impl<'a> PathNode<'a> for Variant {
+impl PathNode<'_> for Variant {
     const NAME: &'static [u8] = b"variant";
 }
 

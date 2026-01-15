@@ -7,8 +7,8 @@ use futures_core::Stream;
 use object_store::{
     aws::{AmazonS3, AmazonS3Builder},
     path::Path,
-    Attribute, AttributeValue, Attributes, GetOptions, ObjectStore as ObjectStoreTrait, PutMode,
-    PutMultipartOpts, PutOptions, PutPayload, PutPayloadMut, TagSet,
+    Attribute, AttributeValue, Attributes, GetOptions, ObjectStore as ObjectStoreTrait,
+    ObjectStoreExt, PutMode, PutMultipartOptions, PutOptions, PutPayload, PutPayloadMut, TagSet,
 };
 use std::{sync::Arc, time::Duration};
 use streem::IntoStreamer;
@@ -172,7 +172,7 @@ impl Store for ObjectStore {
             .s3_client
             .put_multipart_opts(
                 &path,
-                PutMultipartOpts {
+                PutMultipartOptions {
                     attributes,
                     ..Default::default()
                 },

@@ -54,9 +54,7 @@ impl Backgrounded {
     {
         self.upload_id = Some(self.repo.create_upload().await?);
 
-        let stream = crate::stream::map_err(stream, |e| {
-            std::io::Error::new(std::io::ErrorKind::Other, e)
-        });
+        let stream = crate::stream::map_err(stream, std::io::Error::other);
 
         // use octet-stream, we don't know the upload's real type yet
         let identifier = store

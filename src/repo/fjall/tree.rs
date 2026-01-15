@@ -60,7 +60,7 @@ pub(super) trait Mapping {
     }
 }
 
-impl<'a, M> Tree<'a, M> {
+impl<M> Tree<'_, M> {
     pub(super) fn len(
         &self,
         transaction: &ReadTransaction,

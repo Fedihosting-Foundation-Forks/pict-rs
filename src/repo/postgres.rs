@@ -24,6 +24,7 @@ use diesel_async::{
     AsyncConnection, AsyncPgConnection, RunQueryDsl,
 };
 use futures_core::Stream;
+use rustls_pki_types::{pem::PemObject, CertificateDer};
 use tokio::sync::Notify;
 use tokio_postgres::{AsyncMessage, Connection, NoTls, Notification, Socket};
 use tokio_postgres_generic_rustls::{MakeRustlsConnect, RingDigest};
@@ -174,7 +175,7 @@ pub(crate) enum TlsError {
     Read(#[source] std::io::Error),
 
     #[error("Couldn't parse configured certificate file: {0:?}")]
-    Parse(rustls_pemfile::Error),
+    Parse(rustls_pki_types::pem::Error),
 
     #[error("Configured certificate file is not a certificate")]
     Invalid,
@@ -221,14 +222,10 @@ async fn build_tls_connector(
             .await
             .map_err(TlsError::Read)?;
 
-        let opt = rustls_pemfile::read_one_from_slice(&bytes).map_err(TlsError::Parse)?;
-        let (item, _remainder) = opt.ok_or(TlsError::Invalid)?;
-
-        let cert = if let rustls_pemfile::Item::X509Certificate(cert) = item {
-            cert
-        } else {
-            return Err(TlsError::Invalid);
-        };
+        let cert = CertificateDer::pem_slice_iter(&bytes)
+            .next()
+            .ok_or(TlsError::Invalid)?
+            .map_err(TlsError::Parse)?;
 
         cert_store.add(cert).map_err(TlsError::Add)?;
     }
@@ -283,17 +280,12 @@ where
     C: Send + 'static,
     E: 'static,
 {
-    fn on_acquire<'life0, 'life1, 'async_trait>(
-        &'life0 self,
-        _connection: &'life1 mut C,
+    fn on_acquire<'a>(
+        &'a self,
+        _connection: &'a mut C,
     ) -> core::pin::Pin<
-        Box<dyn core::future::Future<Output = Result<(), E>> + core::marker::Send + 'async_trait>,
-    >
-    where
-        'life0: 'async_trait,
-        'life1: 'async_trait,
-        Self: 'async_trait,
-    {
+        Box<dyn core::future::Future<Output = Result<(), E>> + core::marker::Send + 'a>,
+    > {
         Box::pin(async {
             metrics::counter!(crate::init_metrics::POSTGRES_POOL_CONNECTION_CREATE).increment(1);
             Ok(())
@@ -333,6 +325,7 @@ impl PostgresRepo {
         certificate_file: Option<PathBuf>,
     ) -> Result<Self, ConnectPostgresError> {
         let connector = if use_tls {
+            tracing::info!("Building TLS connector for postgres");
             Some(
                 build_tls_connector(certificate_file)
                     .await
@@ -706,7 +699,7 @@ impl Drop for UploadInterest {
     }
 }
 
-impl<'a> JobNotifierState<'a> {
+impl JobNotifierState<'_> {
     fn handle(&mut self, payload: &str) {
         let Some((job_id, queue_name)) = payload.split_once(' ') else {
             tracing::warn!("Invalid queue payload {payload}");
@@ -741,7 +734,7 @@ impl<'a> JobNotifierState<'a> {
     }
 }
 
-impl<'a> UploadNotifierState<'a> {
+impl UploadNotifierState<'_> {
     fn handle(&self, payload: &str) {
         let Ok(upload_id) = payload.parse::<UploadId>() else {
             tracing::warn!("Invalid upload id {payload}");
@@ -760,7 +753,7 @@ impl<'a> UploadNotifierState<'a> {
     }
 }
 
-impl<'a> KeyedNotifierState<'a> {
+impl KeyedNotifierState<'_> {
     fn handle(&self, key: &str) {
         self.inner.keyed_notifications.notify(key);
     }

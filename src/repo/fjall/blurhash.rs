@@ -31,7 +31,7 @@ impl<'a> PathItem<'a> for Blurhash {
     }
 }
 
-impl<'a> PathNode<'a> for Blurhash {
+impl PathNode<'_> for Blurhash {
     const NAME: &'static [u8] = b"blurhash";
 }
 

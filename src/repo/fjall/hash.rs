@@ -22,6 +22,6 @@ impl<'a> PathItem<'a> for Hash {
     }
 }
 
-impl<'a> PathNode<'a> for Hash {
+impl PathNode<'_> for Hash {
     const NAME: &'static [u8] = b"hash";
 }

@@ -1,13 +1,13 @@
 [package]
 name = "pict-rs"
 description = "A simple image hosting service"
-version = "0.5.19"
+version = "0.5.20"
 authors = ["asonix <asonix@asonix.dog>"]
-license = "AGPL-3.0"
+license = "AGPL-3.0-only"
 readme = "README.md"
 repository = "https://git.asonix.dog/asonix/pict-rs"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.87"
 
 [lints.rust.unexpected_cfgs]
 level = "warn"
@@ -32,40 +32,40 @@ actix-web = { version = "4.8.0", default-features = false, features = ["rustls-0
 async-trait = "0.1.81"
 barrel = { version = "0.7.0", features = ["pg"] }
 base64 = "0.22.1"
-bb8 = "0.8.5"
+bb8 = "0.9.0"
 blurhash-update = "0.1.0"
 clap = { version = "4.5.9", features = ["derive"] }
 color-eyre = "0.6.3"
 config = { version = "0.15.7", default-features = false, features = ["json", "ron", "toml", "yaml"] }
-console-subscriber = "0.4.0"
+console-subscriber = "0.5.0"
 dashmap = "6.0.1"
-diesel = { version = "2.2.1", features = ["postgres_backend", "serde_json", "time", "uuid"] }
-diesel-async = { version = "0.5.0", features = ["bb8", "postgres"] }
+diesel = { version = "~2.3", features = ["postgres_backend", "serde_json", "time", "uuid"] }
+diesel-async = { version = "0.7.0", features = ["bb8", "postgres"] }
 diesel-derive-enum = { version = "2.1.0", features = ["postgres"] }
 fjall = "2.9"
 futures-core = "0.3.30"
 hex = "0.4.3"
 md-5 = "0.10.6"
 metrics = "0.24.0"
-metrics-exporter-prometheus = { version = "0.17.0", default-features = false, features = ["http-listener"] }
+metrics-exporter-prometheus = { version = "0.18.0", default-features = false, features = ["http-listener"] }
 mime = "0.3.17"
 rand = { version = "0.9.0", optional = true }
-object_store = { version = "0.12.0", features = ["aws"] }
-opentelemetry_sdk = { version = "0.29.0", features = ["rt-tokio"] }
-opentelemetry = "0.29.0"
-opentelemetry-otlp = { version = "0.29.0", features = ["grpc-tonic"] }
+object_store = { version = "0.13.0", features = ["aws"] }
+opentelemetry_sdk = { version = "0.31.0", features = ["rt-tokio"] }
+opentelemetry = "0.31.0"
+opentelemetry-otlp = { version = "0.31.0", features = ["grpc-tonic"] }
 pin-project-lite = "0.2.14"
 refinery = { version = "0.8.14", features = ["tokio-postgres", "postgres"] }
-reqwest = { version = "0.12.15", default-features = false, features = ["json", "rustls-tls-no-provider", "stream"] }
-reqwest-middleware = "0.4.0"
-reqwest-tracing = "0.5.0"
+reqwest = { version = "0.13.1", default-features = false, features = ["json", "rustls-no-provider", "stream"] }
+reqwest-middleware = "0.5.0"
+reqwest-tracing = "0.6.0"
 # pinned to tokio-postgres-generic-rustls
 # pinned to actix-web
 rustls = { version = "0.23.11", default-features = false, features = ["logging", "ring", "std", "tls12"] }
 # pinned to rustls
 rustls-channel-resolver = "0.3.0"
 # pinned to rustls
-rustls-pemfile = "2.1.2"
+rustls-pki-types = { version = "1.9", features = ["std"] }
 serde = { version = "1.0.204", features = ["derive"] }
 serde_json = "1.0.120"
 serde-tuple-vec-map = "1.0.1"
@@ -84,11 +84,11 @@ tokio-util = { version = "0.7.11", default-features = false, features = [
   "codec",
   "io",
 ] }
-toml = "0.8.14"
+toml = "0.9.2"
 tracing = "0.1.40"
 tracing-error = "0.2.0"
 tracing-log = "0.2.0"
-tracing-opentelemetry = "0.30.0"
+tracing-opentelemetry = "0.32.0"
 tracing-subscriber = { version = "0.3.18", features = [
   "ansi",
   "env-filter",
@@ -106,7 +106,7 @@ image = { version = "0.25.5", default-features = false, features = ["gif", "jpeg
 [dependencies.tracing-actix-web]
 version = "0.7.18"
 default-features = false
-features = ["opentelemetry_0_29"]
+features = ["opentelemetry_0_31"]
 
 [dev-dependencies]
-reqwest = { version = "0.12.15", default-features = false, features = ["json", "rustls-tls-no-provider", "stream", "multipart"] }
+reqwest = { version = "0.13.1", default-features = false, features = ["json", "rustls-no-provider", "stream", "multipart"] }

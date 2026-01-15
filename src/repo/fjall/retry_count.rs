@@ -25,6 +25,6 @@ impl<'a> PathItem<'a> for RetryCount {
     }
 }
 
-impl<'a> PathNode<'a> for RetryCount {
+impl PathNode<'_> for RetryCount {
     const NAME: &'static [u8] = b"retry-count";
 }

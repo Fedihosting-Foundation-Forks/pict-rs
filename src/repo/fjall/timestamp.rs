@@ -73,11 +73,11 @@ impl<'a> PathItem<'a> for Accessed {
     }
 }
 
-impl<'a> PathNode<'a> for Created {
+impl PathNode<'_> for Created {
     const NAME: &'static [u8] = b"created";
 }
 
-impl<'a> PathNode<'a> for Accessed {
+impl PathNode<'_> for Accessed {
     const NAME: &'static [u8] = b"accessed";
 }
 

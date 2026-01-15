@@ -43,7 +43,7 @@ where
 
 struct Split<'a, 'b>(Option<&'a [u8]>, &'b [u8]);
 
-impl<'a, 'b> Iterator for Split<'a, 'b> {
+impl<'a> Iterator for Split<'a, '_> {
     type Item = &'a [u8];
 
     fn next(&mut self) -> Option<Self::Item> {

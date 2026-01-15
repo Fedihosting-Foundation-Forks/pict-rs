@@ -8,9 +8,7 @@ on:
 
 jobs:
   clippy:
-    runs-on: docker
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+    runs-on: base-image
     steps:
       -
         name: Checkout pict-rs
@@ -25,9 +23,7 @@ jobs:
           cargo clippy --no-default-features --features io-uring -- -D warnings
 
   deny:
-    runs-on: docker
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+    runs-on: base-image
     steps:
       -
         name: Checkout pict-rs
@@ -41,9 +37,7 @@ jobs:
           cargo deny check
 
   tests:
-    runs-on: docker
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+    runs-on: base-image
     steps:
       -
         name: Checkout pict-rs
@@ -61,7 +55,7 @@ jobs:
         name: Install imagemagick
         uses: https://git.asonix.dog/asonix/actions/install-imagemagick@main
         with:
-          version: 7.1.1-46
+          version: 7.1.2-12
       -
         name: Run library tests
         run: |
@@ -91,9 +85,7 @@ jobs:
           - x86_64-unknown-linux-musl
           - armv7-unknown-linux-musleabihf
           - aarch64-unknown-linux-musl
-    runs-on: docker
-    container:
-      image: docker.io/asonix/actions-base-image:0.1.22
+    runs-on: base-image
     steps:
       -
         name: Checkout pict-rs

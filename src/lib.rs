@@ -2080,8 +2080,8 @@ async fn export_handler(repo: web::Data<SledRepo>) -> Result<HttpResponse, Error
     })))
 }
 
-fn sled_extra_config(sc: &mut web::ServiceConfig, repo: SledRepo) {
-    sc.app_data(web::Data::new(repo))
+fn sled_extra_config(sc: &mut web::ServiceConfig, repo: Arc<SledRepo>) {
+    sc.app_data(web::Data::from(repo))
         .service(web::resource("/export").route(web::post().to(export_handler)));
 }
 

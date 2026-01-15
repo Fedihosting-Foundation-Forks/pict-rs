@@ -429,6 +429,8 @@ impl ProxyRepo for FjallRepo {
 
             mapping.remove_by_value(&mut tx, alias)?;
 
+            tx.commit()?;
+
             Ok(())
         })
         .await
@@ -451,6 +453,8 @@ impl AliasAccessRepo for FjallRepo {
             let mut tx = inner.write_tx();
 
             mapping.overwrite(&mut tx, alias, value)?;
+
+            tx.commit()?;
 
             Ok(())
         })
@@ -494,11 +498,7 @@ impl AliasAccessRepo for FjallRepo {
 
                 mapping
                     .range_by_value(&tx, (Bound::Unbounded, Bound::Included(accessed)))
-                    .map(|res| {
-                        res.map(|(k, _)| k)
-                            .map_err(FjallError::from)
-                            .map_err(RepoError::FjallError)
-                    })
+                    .map(|res| res.map(|(k, _)| k).map_err(RepoError::FjallError))
             },
             8,
         )))
@@ -595,7 +595,6 @@ impl VariantAccessRepo for FjallRepo {
                     .range_by_value(&tx, (Bound::Unbounded, Bound::Included(accessed)))
                     .map(|res| {
                         res.map(|(k, _)| k)
-                            .map_err(FjallError::from)
                             .map_err(RepoError::FjallError)
                             .map(|HashVariant(hash, variant)| (hash, variant))
                     })
@@ -1169,6 +1168,10 @@ impl StoreMigrationRepo for FjallRepo {
                         write_tx.commit()?;
                     }
                 }
+            }
+
+            if let Some(write_tx) = maybe_write_tx.take() {
+                write_tx.commit()?;
             }
 
             Ok(())
