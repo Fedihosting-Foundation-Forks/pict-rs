@@ -10,7 +10,7 @@ use actix_web::{
 };
 use futures_core::Stream;
 
-pub(crate) async fn chop_store<S: Store>(
+pub(crate) fn chop_store<S: Store>(
     byte_range: &ByteRangeSpec,
     store: &S,
     identifier: &Arc<str>,
@@ -19,10 +19,7 @@ pub(crate) async fn chop_store<S: Store>(
     if let Some((start, end)) = byte_range.to_satisfiable_range(length) {
         // END IS INCLUSIVE
         let end = end + 1;
-        return store
-            .to_stream(identifier, Some(start), Some(end.saturating_sub(start)))
-            .await
-            .map_err(Error::from);
+        return Ok(store.to_stream(identifier, Some(start), Some(end.saturating_sub(start))));
     }
 
     Err(UploadError::Range.into())

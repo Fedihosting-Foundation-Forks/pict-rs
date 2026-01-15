@@ -246,12 +246,12 @@ impl Store for ObjectStore {
     }
 
     #[tracing::instrument(skip(self))]
-    async fn to_stream(
+    fn to_stream(
         &self,
         identifier: &Arc<str>,
         from_start: Option<u64>,
         len: Option<u64>,
-    ) -> Result<LocalBoxStream<'static, std::io::Result<Bytes>>, StoreError> {
+    ) -> LocalBoxStream<'static, std::io::Result<Bytes>> {
         let range = match (from_start, len) {
             (Some(start), Some(length)) => Some((start..start + length).into()),
             (Some(start), None) => Some((start..).into()),
@@ -261,23 +261,34 @@ impl Store for ObjectStore {
 
         let path = Path::from(identifier.as_ref());
 
-        let get_result = self
-            .s3_client
-            .get_opts(
-                &path,
-                GetOptions {
-                    range,
-                    ..Default::default()
-                },
-            )
-            .with_metrics(crate::init_metrics::OBJECT_STORAGE_GET_OBJECT_REQUEST)
-            .await
-            .map_err(ObjectError::from)?;
+        let client = self.s3_client.clone();
 
-        Ok(Box::pin(crate::stream::metrics(
+        Box::pin(crate::stream::metrics(
             crate::init_metrics::OBJECT_STORAGE_GET_OBJECT_REQUEST_STREAM,
-            crate::stream::map_err(get_result.into_stream(), std::io::Error::other),
-        )))
+            streem::try_from_fn(move |yielder| async move {
+                let result = client
+                    .get_opts(
+                        &path,
+                        GetOptions {
+                            range,
+                            ..Default::default()
+                        },
+                    )
+                    .with_metrics(crate::init_metrics::OBJECT_STORAGE_GET_OBJECT_REQUEST)
+                    .await
+                    .map_err(std::io::Error::other)?;
+
+                let mut result_stream = result.into_stream().into_streamer();
+
+                while let Some(res) = result_stream.next().await {
+                    let bytes = res.map_err(std::io::Error::other)?;
+
+                    yielder.yield_ok(bytes).await;
+                }
+
+                Ok(())
+            }),
+        ))
     }
 
     #[tracing::instrument(skip(self))]

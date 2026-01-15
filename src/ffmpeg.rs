@@ -2,7 +2,7 @@ use std::ffi::OsString;
 
 use futures_core::Future;
 
-use crate::{error_code::ErrorCode, process::ProcessError, store::StoreError, tmp_file::TmpDir};
+use crate::{error_code::ErrorCode, process::ProcessError, tmp_file::TmpDir};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum FfMpegError {
@@ -19,16 +19,13 @@ pub(crate) enum FfMpegError {
     CreateDir(#[source] crate::store::file_store::FileError),
 
     #[error("Error reading file to stream")]
-    ReadFile(#[source] crate::store::file_store::FileError),
+    ReadFile(#[source] std::io::Error),
 
     #[error("Error opening file")]
     OpenFile(#[source] std::io::Error),
 
     #[error("Error cleaning up after command")]
     Cleanup(#[source] std::io::Error),
-
-    #[error("Error in store")]
-    Store(#[source] StoreError),
 
     #[error("Invalid media file provided")]
     CommandFailed(ProcessError),
@@ -47,7 +44,6 @@ impl FfMpegError {
     pub(crate) const fn error_code(&self) -> ErrorCode {
         match self {
             Self::CommandFailed(_) => ErrorCode::COMMAND_FAILURE,
-            Self::Store(s) => s.error_code(),
             Self::Process(e) => e.error_code(),
             Self::Write(_)
             | Self::Json(_)
@@ -58,7 +54,7 @@ impl FfMpegError {
         }
     }
 
-    pub(crate) fn is_client_error(&self) -> bool {
+    pub(crate) const fn is_client_error(&self) -> bool {
         // Failing validation or ffmpeg bailing probably means bad input
         matches!(
             self,
@@ -66,11 +62,7 @@ impl FfMpegError {
         )
     }
 
-    pub(crate) fn is_not_found(&self) -> bool {
-        if let Self::Store(e) = self {
-            return e.is_not_found();
-        }
-
+    pub(crate) const fn is_not_found(&self) -> bool {
         false
     }
 }

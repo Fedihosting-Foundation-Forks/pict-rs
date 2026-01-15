@@ -69,11 +69,7 @@ pub(super) async fn thumbnail<S: Store>(
         &state.tmp_dir,
         Some(input_format.file_extension()),
         |input_file| async move {
-            let stream = state
-                .store
-                .to_stream(&from, None, None)
-                .await
-                .map_err(FfMpegError::Store)?;
+            let stream = state.store.to_stream(&from, None, None);
 
             crate::file::write_from_stream(&input_file, stream)
                 .await

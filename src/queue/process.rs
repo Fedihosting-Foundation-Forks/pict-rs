@@ -123,8 +123,7 @@ where
         let error_boundary = crate::sync::abort_on_drop(crate::sync::spawn(
             "ingest-media",
             async move {
-                let stream =
-                    crate::stream::from_err(state2.store.to_stream(&ident, None, None).await?);
+                let stream = crate::stream::from_err(state2.store.to_stream(&ident, None, None));
 
                 let session =
                     crate::ingest::ingest(&state2, stream, declared_alias, &upload_query).await?;

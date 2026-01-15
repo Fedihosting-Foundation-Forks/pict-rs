@@ -25,10 +25,7 @@ pub(crate) async fn write_from_stream(
 
 #[cfg(not(feature = "io-uring"))]
 mod tokio_file {
-    use crate::{
-        future::WithPollTimer, store::file_store::FileError, stream::IntoProgressableStreamer,
-        Either,
-    };
+    use crate::{future::WithPollTimer, stream::IntoProgressableStreamer, Either};
     use actix_web::web::{Bytes, BytesMut};
     use futures_core::Stream;
     use std::{io::SeekFrom, path::Path};
@@ -93,7 +90,7 @@ mod tokio_file {
             mut self,
             from_start: Option<u64>,
             len: Option<u64>,
-        ) -> Result<impl Stream<Item = std::io::Result<Bytes>>, FileError> {
+        ) -> std::io::Result<impl Stream<Item = std::io::Result<Bytes>>> {
             let obj = match (from_start, len) {
                 (Some(lower), Some(upper)) => {
                     self.inner.seek(SeekFrom::Start(lower)).await?;
@@ -117,7 +114,6 @@ mod tokio_file {
 
 #[cfg(feature = "io-uring")]
 mod io_uring {
-    use crate::store::file_store::FileError;
     use actix_web::web::{Bytes, BytesMut};
     use futures_core::Stream;
     use std::{
@@ -213,7 +209,7 @@ mod io_uring {
             self,
             from_start: Option<u64>,
             len: Option<u64>,
-        ) -> Result<impl Stream<Item = std::io::Result<Bytes>>, FileError> {
+        ) -> std::io::Result<impl Stream<Item = std::io::Result<Bytes>>> {
             Ok(bytes_stream(self, from_start, len))
         }
 

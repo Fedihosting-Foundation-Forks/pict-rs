@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use streem::IntoStreamer;
 use tracing::Instrument;
 
 use super::StoreError;
@@ -78,27 +79,32 @@ impl Store for FileStore {
     }
 
     #[tracing::instrument(skip(self))]
-    async fn to_stream(
+    fn to_stream(
         &self,
         identifier: &Arc<str>,
         from_start: Option<u64>,
         len: Option<u64>,
-    ) -> Result<LocalBoxStream<'static, std::io::Result<Bytes>>, StoreError> {
+    ) -> LocalBoxStream<'static, std::io::Result<Bytes>> {
         let path = self.path_from_file_id(identifier);
 
-        let file_span = tracing::trace_span!(parent: None, "File Stream");
-        let file = file_span
-            .in_scope(|| File::open(path))
-            .instrument(file_span.clone())
-            .await
-            .map_err(FileError::from)?;
+        Box::pin(crate::stream::error_injector(streem::try_from_fn(
+            move |yielder| {
+                async move {
+                    let file = File::open(path).await?;
 
-        let stream = file_span
-            .in_scope(|| file.read_to_stream(from_start, len))
-            .instrument(file_span)
-            .await?;
+                    let stream = file.read_to_stream(from_start, len).await?;
+                    let stream = std::pin::pin!(stream);
+                    let mut streamer = stream.into_streamer();
 
-        Ok(Box::pin(crate::stream::error_injector(stream)))
+                    while let Some(bytes) = streamer.try_next().await? {
+                        yielder.yield_ok(bytes).await;
+                    }
+
+                    Ok(())
+                }
+                .instrument(tracing::trace_span!(parent: None, "File Stream"))
+            },
+        )))
     }
 
     #[tracing::instrument(skip(self))]

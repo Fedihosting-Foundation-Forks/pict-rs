@@ -2,6 +2,7 @@ mod backgrounded;
 mod blurhash;
 mod bytes_reader;
 mod bytes_stream;
+mod cache_headers;
 mod config;
 mod details;
 mod discover;
@@ -39,12 +40,13 @@ mod tls;
 mod tmp_file;
 
 use actix_form_data::{Field, Form, FormData, Multipart, Value};
-use actix_web::body::SizedStream;
 use actix_web::{
+    body::SizedStream,
     guard,
-    http::header::{CacheControl, CacheDirective, LastModified, Range, ACCEPT_RANGES},
+    http::header::{CacheControl, CacheDirective, ETag, EntityTag, LastModified, ACCEPT_RANGES},
     web, App, HttpRequest, HttpResponse, HttpResponseBuilder, HttpServer,
 };
+use cache_headers::CacheHeaders;
 use futures_core::Stream;
 use metrics_exporter_prometheus::PrometheusBuilder;
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
@@ -934,7 +936,7 @@ async fn existing_variant_identifier<S: Store>(
 /// Process files
 #[tracing::instrument(name = "Serving processed image", skip(state))]
 async fn process<S: Store + 'static>(
-    range: Option<web::Header<Range>>,
+    cache_headers: CacheHeaders,
     web::Query(ProcessQuery { source, operations }): web::Query<ProcessQuery>,
     ext: web::Path<String>,
     state: web::Data<State<S>>,
@@ -1007,12 +1009,20 @@ async fn process<S: Store + 'static>(
             .finish());
     }
 
-    ranged_file_resp(&state.store, identifier, range, details, not_found).await
+    ranged_file_resp(
+        &state.store,
+        identifier,
+        hash,
+        details,
+        not_found,
+        cache_headers,
+    )
+    .await
 }
 
 #[tracing::instrument(name = "Serving processed image headers", skip(state))]
 async fn process_head<S: Store + 'static>(
-    range: Option<web::Header<Range>>,
+    cache_headers: CacheHeaders,
     web::Query(ProcessQuery { source, operations }): web::Query<ProcessQuery>,
     ext: web::Path<String>,
     state: web::Data<State<S>>,
@@ -1054,7 +1064,7 @@ async fn process_head<S: Store + 'static>(
                 .finish());
         }
 
-        return ranged_file_head_resp(&state.store, identifier, range, details).await;
+        return ranged_file_head_resp(&state.store, identifier, hash, details, cache_headers).await;
     }
 
     Ok(HttpResponse::NotFound().finish())
@@ -1148,27 +1158,27 @@ async fn details<S: Store + 'static>(
 /// Serve files based on alias query
 #[tracing::instrument(name = "Serving file query", skip(state))]
 async fn serve_query<S: Store + 'static>(
-    range: Option<web::Header<Range>>,
+    cache_headers: CacheHeaders,
     web::Query(query): web::Query<AliasQuery>,
     state: web::Data<State<S>>,
 ) -> Result<HttpResponse, Error> {
     let alias = proxy_alias_from_query(query, &state).await?;
 
-    do_serve(range, alias, state).await
+    do_serve(cache_headers, alias, state).await
 }
 
 /// Serve files
 #[tracing::instrument(name = "Serving file", skip(state))]
 async fn serve<S: Store + 'static>(
-    range: Option<web::Header<Range>>,
+    cache_headers: CacheHeaders,
     alias: web::Path<Serde<Alias>>,
     state: web::Data<State<S>>,
 ) -> Result<HttpResponse, Error> {
-    do_serve(range, Serde::into_inner(alias.into_inner()), state).await
+    do_serve(cache_headers, Serde::into_inner(alias.into_inner()), state).await
 }
 
 async fn do_serve<S: Store + 'static>(
-    range: Option<web::Header<Range>>,
+    cache_headers: CacheHeaders,
     alias: Alias,
     state: web::Data<State<S>>,
 ) -> Result<HttpResponse, Error> {
@@ -1196,36 +1206,49 @@ async fn do_serve<S: Store + 'static>(
             .finish());
     }
 
-    ranged_file_resp(&state.store, identifier, range, details, not_found).await
+    ranged_file_resp(
+        &state.store,
+        identifier,
+        hash,
+        details,
+        not_found,
+        cache_headers,
+    )
+    .await
 }
 
 #[tracing::instrument(name = "Serving query file headers", skip(state))]
 async fn serve_query_head<S: Store + 'static>(
-    range: Option<web::Header<Range>>,
+    cache_headers: CacheHeaders,
     web::Query(query): web::Query<AliasQuery>,
     state: web::Data<State<S>>,
 ) -> Result<HttpResponse, Error> {
     let alias = alias_from_query(query, &state).await?;
 
-    do_serve_head(range, alias, state).await
+    do_serve_head(cache_headers, alias, state).await
 }
 
 #[tracing::instrument(name = "Serving file headers", skip(state))]
 async fn serve_head<S: Store + 'static>(
-    range: Option<web::Header<Range>>,
+    cache_headers: CacheHeaders,
     alias: web::Path<Serde<Alias>>,
     state: web::Data<State<S>>,
 ) -> Result<HttpResponse, Error> {
-    do_serve_head(range, Serde::into_inner(alias.into_inner()), state).await
+    do_serve_head(cache_headers, Serde::into_inner(alias.into_inner()), state).await
 }
 
 async fn do_serve_head<S: Store + 'static>(
-    range: Option<web::Header<Range>>,
+    cache_headers: CacheHeaders,
     alias: Alias,
     state: web::Data<State<S>>,
 ) -> Result<HttpResponse, Error> {
-    let Some(identifier) = state.repo.identifier_from_alias(&alias).await? else {
+    let Some(hash) = state.repo.hash(&alias).await? else {
         // Invalid alias
+        return Ok(HttpResponse::NotFound().finish());
+    };
+
+    let Some(identifier) = state.repo.identifier(hash.clone()).await? else {
+        // Invalid hash
         return Ok(HttpResponse::NotFound().finish());
     };
 
@@ -1237,16 +1260,22 @@ async fn do_serve_head<S: Store + 'static>(
             .finish());
     }
 
-    ranged_file_head_resp(&state.store, identifier, range, details).await
+    ranged_file_head_resp(&state.store, identifier, hash, details, cache_headers).await
 }
 
 async fn ranged_file_head_resp<S: Store + 'static>(
     store: &S,
     identifier: Arc<str>,
-    range: Option<web::Header<Range>>,
+    hash: Hash,
     details: Details,
+    cache_headers: CacheHeaders,
 ) -> Result<HttpResponse, Error> {
-    let (builder, content_length) = if let Some(web::Header(range_header)) = range {
+    let (etag, range) = match cache_headers.process_matches(&hash, &details) {
+        Ok(range) => range,
+        Err(response) => return Ok(response),
+    };
+
+    let (builder, content_length) = if let Some(range_header) = range {
         //Range header exists - return as ranged
         if let Some(range) = range::single_bytes_range(&range_header) {
             let len = store.len(&identifier).await?;
@@ -1280,6 +1309,7 @@ async fn ranged_file_head_resp<S: Store + 'static>(
         details.media_type(),
         7 * DAYS,
         details.system_time(),
+        etag,
     )
     .body(sized_stream))
 }
@@ -1287,11 +1317,17 @@ async fn ranged_file_head_resp<S: Store + 'static>(
 async fn ranged_file_resp<S: Store + 'static>(
     store: &S,
     identifier: Arc<str>,
-    range: Option<web::Header<Range>>,
+    hash: Hash,
     details: Details,
     not_found: bool,
+    cache_headers: CacheHeaders,
 ) -> Result<HttpResponse, Error> {
-    let (builder, stream) = if let Some(web::Header(range_header)) = range {
+    let (etag, range) = match cache_headers.process_matches(&hash, &details) {
+        Ok(range) => range,
+        Err(response) => return Ok(response),
+    };
+
+    let (builder, stream) = if let Some(range_header) = range {
         //Range header exists - return as ranged
         if let Some(range) = range::single_bytes_range(&range_header) {
             let len = store.len(&identifier).await?;
@@ -1304,9 +1340,12 @@ async fn ranged_file_resp<S: Store + 'static>(
                 );
                 (
                     builder,
-                    Either::left(Either::left(
-                        range::chop_store(range, store, &identifier, len).await?,
-                    )),
+                    Either::left(Either::left(range::chop_store(
+                        range,
+                        store,
+                        &identifier,
+                        len,
+                    )?)),
                 )
             } else {
                 (
@@ -1319,7 +1358,7 @@ async fn ranged_file_resp<S: Store + 'static>(
         }
     } else {
         //No Range header in the request - return the entire document
-        let stream = crate::stream::from_err(store.to_stream(&identifier, None, None).await?);
+        let stream = crate::stream::from_err(store.to_stream(&identifier, None, None));
 
         if not_found {
             (HttpResponse::NotFound(), Either::right(stream))
@@ -1336,6 +1375,7 @@ async fn ranged_file_resp<S: Store + 'static>(
         details.media_type(),
         7 * DAYS,
         details.system_time(),
+        etag,
     ))
 }
 
@@ -1346,6 +1386,7 @@ fn srv_response<S, E>(
     ext: mime::Mime,
     expires: u32,
     modified: SystemTime,
+    etag: EntityTag,
 ) -> HttpResponse
 where
     S: Stream<Item = Result<web::Bytes, E>> + 'static,
@@ -1368,7 +1409,7 @@ where
         Ok(()) as Result<(), actix_web::Error>
     });
 
-    srv_head(builder, ext, expires, modified).streaming(stream)
+    srv_head(builder, ext, expires, modified, etag).streaming(stream)
 }
 
 // A helper method to produce responses with proper cache headers
@@ -1377,13 +1418,19 @@ fn srv_head(
     ext: mime::Mime,
     expires: u32,
     modified: SystemTime,
+    etag: EntityTag,
 ) -> HttpResponseBuilder {
     builder
+        .insert_header(ETag(etag))
         .insert_header(LastModified(modified.into()))
         .insert_header(CacheControl(vec![
             CacheDirective::Public,
-            CacheDirective::MaxAge(expires),
+            CacheDirective::MaxAge(0),
             CacheDirective::Extension("immutable".to_owned(), None),
+            CacheDirective::Extension(
+                "stale-while-revalidate".to_owned(),
+                Some(expires.to_string()),
+            ),
         ]))
         .insert_header((ACCEPT_RANGES, "bytes"))
         .content_type(ext.to_string());

@@ -217,7 +217,7 @@ where
     };
 
     if let Some(endpoint) = &state.config.media.external_validation {
-        let stream = state.store.to_stream(&identifier, None, None).await?;
+        let stream = state.store.to_stream(&identifier, None, None);
 
         let response = state
             .client
