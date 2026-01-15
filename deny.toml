@@ -92,6 +92,7 @@ ignore = [
 # [possible values: any SPDX 3.11 short identifier (+ optional exception)].
 allow = [
     "AGPL-3.0",
+    "AGPL-3.0-only",
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
@@ -216,25 +217,24 @@ skip = [
     "thiserror",
     "thiserror-impl",
     "wasi",
+    "reqwest",
 
     # non-direct dependencies
     "base64",
     "bitflags",
     "derive_more",
+    "convert_case",
+    "foldhash",
     "h2",
     "hashbrown",
     "heck",
     "http",
-    "indexmap",
-    "matchit",
     "parking_lot",
     "parking_lot_core",
     "serde_spanned",
     "socket2",
     "toml",
     "toml_datetime",
-    "tonic",
-    "tower",
 
     # Ignore duplicates for systems we don't target
     "redox_syscall",
