@@ -276,13 +276,12 @@ impl Store for ObjectStore {
                     )
                     .with_metrics(crate::init_metrics::OBJECT_STORAGE_GET_OBJECT_REQUEST)
                     .await
-                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+                    .map_err(std::io::Error::other)?;
 
                 let mut result_stream = result.into_stream().into_streamer();
 
                 while let Some(res) = result_stream.next().await {
-                    let bytes =
-                        res.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+                    let bytes = res.map_err(std::io::Error::other)?;
 
                     yielder.yield_ok(bytes).await;
                 }
