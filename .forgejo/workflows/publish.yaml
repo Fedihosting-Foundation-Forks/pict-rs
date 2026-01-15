@@ -55,7 +55,7 @@ jobs:
         name: Install imagemagick
         uses: https://git.asonix.dog/asonix/actions/install-imagemagick@main
         with:
-          version: 7.1.1-46
+          version: 7.1.2-12
       -
         name: Run library tests
         run: |
