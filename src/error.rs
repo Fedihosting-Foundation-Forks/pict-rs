@@ -3,7 +3,7 @@ use std::sync::Arc;
 use actix_web::{http::StatusCode, HttpResponse, ResponseError};
 use color_eyre::Report;
 
-use crate::error_code::ErrorCode;
+use crate::{error_code::ErrorCode, DownloadError};
 
 pub(crate) struct Error {
     inner: color_eyre::Report,
@@ -177,6 +177,9 @@ pub(crate) enum UploadError {
     #[error("Failed to decode image")]
     Decode(#[source] image::error::ImageError),
 
+    #[error("Failed to parse proxy url")]
+    Proxy(#[from] DownloadError),
+
     #[cfg(feature = "random-errors")]
     #[error("Randomly generated error for testing purposes")]
     RandomError,
@@ -199,7 +202,7 @@ impl UploadError {
             Self::BuildClient(_) | Self::RequestMiddleware(_) | Self::Request(_) => {
                 ErrorCode::HTTP_CLIENT_ERROR
             }
-            Self::Download(_) => ErrorCode::DOWNLOAD_FILE_ERROR,
+            Self::Download(_) | Self::Proxy(_) => ErrorCode::DOWNLOAD_FILE_ERROR,
             Self::ReadOnly => ErrorCode::READ_ONLY,
             Self::ParsePath => ErrorCode::INVALID_PROCESS_PATH,
             Self::Semaphore => ErrorCode::PROCESS_SEMAPHORE_CLOSED,
@@ -275,6 +278,7 @@ impl ResponseError for Error {
                 | UploadError::Validation(_)
                 | UploadError::InvalidQuery(_)
                 | UploadError::InvalidJson(_)
+                | UploadError::Proxy(_)
                 | UploadError::UnsupportedProcessExtension
                 | UploadError::ReadOnly
                 | UploadError::FailedExternalValidation

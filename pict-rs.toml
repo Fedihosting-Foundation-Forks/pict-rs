@@ -58,6 +58,15 @@ private_key = "/path/to/server.key"
 
 ## Client configuration
 [client]
+## Optional: Whether pict-rs is allowed to proxy media from internal hosts or not
+# environment variable: PICTRS__CLIENT__ALLOW_LOCAL_CONNECTIONS
+# default: false
+#
+# This is a security mechanism to prevent pict-rs from proxying potentially
+# sensitive internal files to external parties. This should only be set to
+# `true` in development environments
+allow_local_connections = false
+
 ## Optional: time (in seconds) the client will wait for a response before giving up
 # environment variable: PICTRS__CLIENT__TIMEOUT
 # default: 30

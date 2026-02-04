@@ -30,6 +30,7 @@ struct ServerDefaults {
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 struct ClientDefaults {
+    allow_local_connections: bool,
     timeout: u64,
 }
 
@@ -229,7 +230,10 @@ impl Default for ServerDefaults {
 
 impl Default for ClientDefaults {
     fn default() -> Self {
-        Self { timeout: 30 }
+        Self {
+            allow_local_connections: false,
+            timeout: 30,
+        }
     }
 }
 

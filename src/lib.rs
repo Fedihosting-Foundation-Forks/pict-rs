@@ -599,18 +599,80 @@ async fn download<S: Store + 'static>(
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+enum DownloadError {
+    #[error("Failed to parse proxy url")]
+    ProxyUrl(#[source] url::ParseError),
+
+    #[error("No host component in proxy url")]
+    MissingHost,
+
+    #[error("Invalid scheme for proxy url")]
+    Scheme,
+
+    #[error("Failed to resolve proxy host")]
+    Resolve(#[source] std::io::Error),
+
+    #[error("No IPs returned for proxy host")]
+    NoIps,
+
+    #[error("Proxy url resolves to local address")]
+    Local,
+}
+
 async fn download_stream<S>(
     url: &str,
     state: &State<S>,
-) -> Result<impl Stream<Item = Result<web::Bytes, Error>> + 'static, Error> {
+) -> Result<impl Stream<Item = Result<web::Bytes, Error>> + 'static, UploadError> {
     if state.config.server.read_only {
-        return Err(UploadError::ReadOnly.into());
+        return Err(UploadError::ReadOnly);
     }
 
-    let res = state.client.get(url).send().await?;
+    let url: url::Url = url.parse().map_err(DownloadError::ProxyUrl)?;
+
+    let res = if state.config.client.allow_local_connections {
+        state.client.get(url.as_str()).send().await?
+    } else {
+        let host = url.host().ok_or(DownloadError::MissingHost)?;
+
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(DownloadError::Scheme.into());
+        }
+
+        let port = url.port_or_known_default().unwrap_or(80);
+
+        let addrs = match host {
+            url::Host::Domain(domain) => tokio::net::lookup_host((domain, port))
+                .await
+                .map_err(DownloadError::Resolve)?
+                .map(|addr| addr.ip().to_canonical())
+                .collect(),
+            url::Host::Ipv4(ipv4) => vec![ipv4.into()],
+            url::Host::Ipv6(ipv6) => vec![ipv6.into()],
+        };
+
+        if addrs.is_empty() {
+            return Err(DownloadError::NoIps.into());
+        }
+
+        for addr in addrs {
+            if ip_is_invalid(addr) {
+                return Err(DownloadError::Local.into());
+            }
+        }
+
+        let response = state.client.get(url.as_str()).send().await?;
+
+        match response.remote_addr().map(|s| s.ip().to_canonical()) {
+            Some(ip) if ip_is_invalid(ip) => {
+                return Err(DownloadError::Local.into());
+            }
+            _ => response,
+        }
+    };
 
     if !res.status().is_success() {
-        return Err(UploadError::Download(http1::to_actix_status(res.status())).into());
+        return Err(UploadError::Download(http1::to_actix_status(res.status())));
     }
 
     let stream = crate::stream::limit(
@@ -619,6 +681,38 @@ async fn download_stream<S>(
     );
 
     Ok(stream)
+}
+
+fn ip_is_invalid(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4_is_invalid(v4),
+        std::net::IpAddr::V6(v6) => v6_is_invalid(v6),
+    }
+}
+
+fn v4_is_invalid(v4: std::net::Ipv4Addr) -> bool {
+    v4.is_private()
+        || v4.is_loopback()
+        || v4.is_link_local()
+        || v4.is_multicast()
+        || v4.is_documentation()
+}
+
+fn v6_is_invalid(v6: std::net::Ipv6Addr) -> bool {
+    v6.is_loopback()
+        || v6.is_multicast()
+        || v6.is_unique_local()
+        || v6.is_unicast_link_local()
+        || v6.is_unspecified()
+        || v6_is_documentation(v6)
+        || v6.to_ipv4_mapped().is_some_and(v4_is_invalid)
+}
+
+fn v6_is_documentation(v6: std::net::Ipv6Addr) -> bool {
+    matches!(
+        v6.segments(),
+        [0x2001, 0xdb8, ..] | [0x3fff, 0..=0x0fff, ..]
+    )
 }
 
 #[tracing::instrument(name = "Downloading file inline", skip(stream, state))]
@@ -1758,6 +1852,24 @@ fn transform_error(error: actix_form_data::Error) -> actix_web::Error {
     error
 }
 
+struct ExternalResolver;
+
+impl reqwest::dns::Resolve for ExternalResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let addrs = tokio::net::lookup_host((name.as_str(), 80))
+                .await?
+                .collect::<Vec<_>>();
+
+            Ok(Box::new(
+                addrs
+                    .into_iter()
+                    .filter(|addr| !ip_is_invalid(addr.ip().to_canonical())),
+            ) as Box<_>)
+        })
+    }
+}
+
 fn build_client_config() -> rustls::ClientConfig {
     rustls::ClientConfig::builder()
         .with_root_certificates(rustls::RootCertStore {
@@ -1768,12 +1880,35 @@ fn build_client_config() -> rustls::ClientConfig {
 
 const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"));
 
-fn build_client() -> Result<ClientWithMiddleware, Error> {
-    let client = reqwest::Client::builder()
+fn build_client(allow_local_connections: bool) -> Result<ClientWithMiddleware, Error> {
+    let builder = reqwest::Client::builder()
         .user_agent(USER_AGENT)
-        .use_preconfigured_tls(build_client_config())
-        .build()
-        .map_err(UploadError::BuildClient)?;
+        .use_preconfigured_tls(build_client_config());
+
+    let builder = if allow_local_connections {
+        builder
+    } else {
+        builder.dns_resolver(Arc::new(ExternalResolver)).redirect(
+            reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() == 10 {
+                    attempt.stop()
+                } else if let Some(host) = attempt.url().host() {
+                    match host {
+                        url::Host::Ipv4(ip) if v4_is_invalid(ip) => attempt.stop(),
+                        url::Host::Ipv6(ip) if v6_is_invalid(ip) => attempt.stop(),
+                        // allow domains through, we'll fail to resolve them if they're local
+                        url::Host::Domain(_) | url::Host::Ipv4(_) | url::Host::Ipv6(_) => {
+                            attempt.follow()
+                        }
+                    }
+                } else {
+                    attempt.stop()
+                }
+            }),
+        )
+    };
+
+    let client = builder.build().map_err(UploadError::BuildClient)?;
 
     Ok(ClientBuilder::new(client)
         .with(TracingMiddleware::default())
@@ -2212,7 +2347,7 @@ impl PictRsConfiguration {
         .await?;
         let policy_dir = magick::write_magick_policy(&config.media, &tmp_dir).await?;
 
-        let client = build_client()?;
+        let client = build_client(config.client.allow_local_connections)?;
 
         match operation {
             Operation::Run => (),

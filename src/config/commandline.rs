@@ -62,6 +62,7 @@ impl Args {
                 no_cleanup_temporary_directory,
                 certificate,
                 private_key,
+                client_allow_local_connections,
                 client_timeout,
                 upgrade_concurrency,
                 metrics_prometheus_address,
@@ -133,6 +134,7 @@ impl Args {
                 };
 
                 let client = Client {
+                    allow_local_connections: client_allow_local_connections,
                     timeout: client_timeout,
                 };
 
@@ -586,6 +588,9 @@ struct Server {
 #[derive(Debug, Default, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 struct Client {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    allow_local_connections: bool,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     timeout: Option<u64>,
 }
@@ -1033,6 +1038,10 @@ struct Run {
     /// must be specified to enable TLS
     #[arg(long)]
     private_key: Option<PathBuf>,
+
+    /// Whether to allow pict-rs to proxy and download images from internal networks
+    #[arg(long)]
+    client_allow_local_connections: bool,
 
     /// How long (in seconds) the internel HTTP client should wait for responses
     ///

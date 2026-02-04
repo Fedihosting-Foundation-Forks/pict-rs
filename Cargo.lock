@@ -2390,7 +2390,7 @@ dependencies = [
 
 [[package]]
 name = "pict-rs"
-version = "0.5.20"
+version = "0.5.21"
 dependencies = [
  "actix-form-data",
  "actix-web",

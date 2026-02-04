@@ -133,8 +133,8 @@ fn init_tracing() -> color_eyre::Result<()> {
 #[derive(Debug, serde::Deserialize)]
 #[serde(untagged)]
 pub enum PictRsResult<T> {
-    Ok(T),
     Err { msg: String, code: String },
+    Ok(T),
 }
 
 impl<T> PictRsResult<T> {

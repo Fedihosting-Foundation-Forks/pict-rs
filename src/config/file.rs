@@ -156,6 +156,7 @@ pub(crate) struct Server {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub(crate) struct Client {
+    pub(crate) allow_local_connections: bool,
     pub(crate) timeout: u64,
 }
 
